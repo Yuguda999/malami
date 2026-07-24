@@ -36,5 +36,14 @@ export default defineConfig({
       devOptions: { enabled: false },
     }),
   ],
-  server: { port: 5173 },
+  // Same-origin API by default: the app fetches '/api/...' (relative). In classroom mode
+  // the backend serves both app + API on one origin, so this "just works" on a phone.
+  // In dev, the app is on :5173 while the backend is on :8000, so proxy /api there.
+  server: {
+    port: 5173,
+    proxy: { '/api': 'http://localhost:8000' },
+  },
+  // Don't let esbuild's dev pre-bundling touch transformers.js: it mangles the model-class
+  // registration and surfaces as "Unsupported model type: whisper" at runtime.
+  optimizeDeps: { exclude: ['@xenova/transformers'] },
 })

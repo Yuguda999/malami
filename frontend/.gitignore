@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# Self-hosted on-device voice assets (~114MB) — fetch once via scripts/fetch_whisper.sh
+public/models
+public/ort
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

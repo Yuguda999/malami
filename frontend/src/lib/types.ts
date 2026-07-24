@@ -22,6 +22,7 @@ export interface LessonCardData {
   common_mistakes_ha: string[]
   mini_quiz: QuizItem[]
   summary_ha: string
+  next_topic_ha: string // Gemma's suggested next topic (no hardcoded curriculum)
 }
 
 // A follow-up turn appended to a lesson — the multi-turn continuation. Plain streamed

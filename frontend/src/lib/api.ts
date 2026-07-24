@@ -1,7 +1,10 @@
 // Backend API client. Base URL is env-overridable; defaults to the local backend.
 // Fully offline: this only ever talks to the local backend (which talks to local Ollama).
 
-const BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:8000'
+// Relative by default => same-origin. Classroom mode serves app + API on one origin, so
+// this works from any phone on the LAN. Dev uses the Vite proxy (see vite.config.ts).
+// Override with VITE_API_BASE only if the backend runs on a different origin.
+const BASE = import.meta.env.VITE_API_BASE ?? ''
 
 export type AskMode = 'explain' | 'stepbystep'
 export type Direction = 'auto' | 'en2ha' | 'ha2en'
@@ -22,6 +25,7 @@ export interface Health {
   models_required: string[]
   all_ready: boolean
   offline: boolean
+  classroom_mode?: boolean
   error?: string
 }
 
@@ -35,6 +39,7 @@ export interface LessonCardResp {
   common_mistakes_ha: string[]
   mini_quiz: QuizItem[]
   summary_ha: string
+  next_topic_ha: string
 }
 
 export interface CompanionResp {
@@ -65,6 +70,7 @@ export type StreamSection =
   | { section: 'mistake'; text: string }
   | { section: 'quiz'; q: string; a: string }
   | { section: 'summary'; text: string }
+  | { section: 'next_topic'; text: string }
   | { section: 'translate'; text: string; src: string; tgt: string; model: string }
   | { section: 'done' }
   | { section: 'error'; message: string }

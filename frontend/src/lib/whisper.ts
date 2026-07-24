@@ -5,9 +5,20 @@
 //
 // Best-effort: Whisper's Hausa transcription quality is moderate (low-resource language).
 // This is a stretch feature — text/photo stay the reliable demo path (see docs/DEMO.md).
-import { pipeline, type AutomaticSpeechRecognitionPipeline } from '@xenova/transformers'
+import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@xenova/transformers'
 
 const MODEL = import.meta.env.VITE_WHISPER_MODEL ?? 'Xenova/whisper-base'
+
+// Fully offline: the Whisper weights + onnxruntime WASM are served from our own origin
+// (public/models + public/ort, populated by scripts/fetch_whisper.sh). No HuggingFace/CDN
+// at runtime at all — voice works air-gapped, like the rest of the app.
+//   /models/<id>/...  ← model files      /ort/*.wasm ← onnxruntime runtime
+env.allowLocalModels = true
+env.allowRemoteModels = false
+env.localModelPath = '/models/'
+env.useBrowserCache = true
+// Point the ONNX WASM backend at our locally-served copies (default fetches from a CDN).
+env.backends.onnx.wasm.wasmPaths = '/ort/'
 
 let loading: Promise<AutomaticSpeechRecognitionPipeline> | null = null
 

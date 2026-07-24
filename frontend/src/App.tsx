@@ -11,7 +11,6 @@ import {
   loadLessons, saveLessons, titleFrom, uid,
   loadMastery, saveMastery, recordAttempt, masteryPercent,
 } from './lib/store'
-import { nextTopicFor } from './lib/curriculum'
 
 const EMPTY_CARD: LessonCardData = {
   simple_explanation_ha: '',
@@ -22,6 +21,7 @@ const EMPTY_CARD: LessonCardData = {
   common_mistakes_ha: [],
   mini_quiz: [],
   summary_ha: '',
+  next_topic_ha: '',
 }
 
 // Fold one streamed NDJSON section into the growing lesson, immutably. The card fills in
@@ -58,6 +58,8 @@ function applySection(l: Lesson, s: StreamSection): Lesson {
         : { ...l, card: { ...card, mini_quiz: [...card.mini_quiz, { q_ha: s.q, answer_ha: s.a }] } }
     case 'summary':
       return { ...l, card: { ...card, summary_ha: s.text } }
+    case 'next_topic':
+      return { ...l, card: { ...card, next_topic_ha: s.text } }
     case 'translate':
       return { ...l, pending: false, translation: { translation: s.text, src: s.src, tgt: s.tgt, model: s.model } }
     case 'error':
@@ -90,10 +92,16 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [showJoinQR, setShowJoinQR] = useState(false)
+  const [classroomMode, setClassroomMode] = useState(false)
   const photoInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => saveLessons(lessons), [lessons])
   useEffect(() => saveMastery(mastery), [mastery])
+  // "Bude aji" (join QR) only makes sense in classroom LAN mode — the backend serves the
+  // app on 0.0.0.0. In dev mode the QR points at an unreachable localhost, so hide it.
+  useEffect(() => {
+    api.health().then((h) => setClassroomMode(!!h.classroom_mode)).catch(() => setClassroomMode(false))
+  }, [])
 
   const active = useMemo(() => lessons.find((l) => l.id === activeId) ?? null, [lessons, activeId])
 
@@ -135,16 +143,7 @@ export default function App() {
           ...l,
           intent: 'photo',
           pending: false,
-          card: {
-            simple_explanation_ha: r.answer_ha,
-            key_terms: [],
-            example_ha: '',
-            steps: [],
-            final_answer_ha: '',
-            common_mistakes_ha: [],
-            mini_quiz: [],
-            summary_ha: '',
-          },
+          card: { ...EMPTY_CARD, simple_explanation_ha: r.answer_ha },
         }))
       } else if (sendMode === 'quiz') {
         const r = await api.quiz(text, 3)
@@ -220,9 +219,9 @@ export default function App() {
   }
 
   const practiceMore = (topic: string) => handleSend(topic, null, 'quiz')
-  const goNextTopic = (topic: string) => {
-    const next = nextTopicFor(topic)
-    if (next) handleSend(next, null, 'ask')
+  // Next topic is whatever Gemma suggested for this lesson — no hardcoded curriculum.
+  const goNextTopic = (next: string) => {
+    if (next.trim()) handleSend(next, null, 'ask')
   }
 
   return (
@@ -249,13 +248,15 @@ export default function App() {
           </button>
           <span className="font-semibold">malami</span>
           <span className="text-[13px] text-faint">· Malamin Hausa</span>
-          <button
-            onClick={() => setShowJoinQR(true)}
-            className="ml-auto flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] text-muted hover:bg-white/10 hover:text-ink"
-            title="Bude aji akan LAN — dalibai su shiga da wayarsu"
-          >
-            <QrIcon size={16} /> Bude aji
-          </button>
+          {classroomMode && (
+            <button
+              onClick={() => setShowJoinQR(true)}
+              className="ml-auto flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] text-muted hover:bg-white/10 hover:text-ink"
+              title="Bude aji akan LAN — dalibai su shiga da wayarsu"
+            >
+              <QrIcon size={16} /> Bude aji
+            </button>
+          )}
         </header>
 
         {showJoinQR && <JoinQR onClose={() => setShowJoinQR(false)} />}
@@ -268,9 +269,9 @@ export default function App() {
                 lesson={active}
                 onGrade={(q, ref, ans) => handleGrade(active.topic, q, ref, ans)}
                 masteryPct={masteryPercent(mastery, active.topic)}
-                nextTopic={nextTopicFor(active.topic)}
+                nextTopic={active.card?.next_topic_ha ?? null}
                 onPracticeMore={() => practiceMore(active.topic)}
-                onNextTopic={() => goNextTopic(active.topic)}
+                onNextTopic={() => goNextTopic(active.card?.next_topic_ha ?? '')}
                 onFollowup={(q) => handleFollowup(active.id, q)}
               />
             </div>

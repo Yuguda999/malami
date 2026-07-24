@@ -174,7 +174,7 @@ async def route_intent_fast(text: str) -> dict:
 
 _LESSON_FIELDS = (
     "simple_explanation_ha", "key_terms", "example_ha", "steps",
-    "final_answer_ha", "common_mistakes_ha", "mini_quiz", "summary_ha",
+    "final_answer_ha", "common_mistakes_ha", "mini_quiz", "summary_ha", "next_topic_ha",
 )
 
 
@@ -185,7 +185,7 @@ def _normalize_lesson(data: dict | None, raw: str) -> dict:
         return {
             "simple_explanation_ha": raw.strip(), "key_terms": [], "example_ha": "",
             "steps": [], "final_answer_ha": "", "common_mistakes_ha": [],
-            "mini_quiz": [], "summary_ha": "",
+            "mini_quiz": [], "summary_ha": "", "next_topic_ha": "",
         }
     out: dict = {}
     for f in _LESSON_FIELDS:
@@ -393,6 +393,7 @@ async def health() -> dict:
             "models_required": config.REQUIRED_MODELS,
             "all_ready": len(ready) == len(config.REQUIRED_MODELS),
             "offline": True,
+            "classroom_mode": config.SERVE_STATIC,
         }
     except Exception as e:  # noqa: BLE001 - surface any connection failure to the UI
         return {
@@ -401,5 +402,6 @@ async def health() -> dict:
             "models_required": config.REQUIRED_MODELS,
             "all_ready": False,
             "offline": True,
+            "classroom_mode": config.SERVE_STATIC,
             "error": str(e),
         }

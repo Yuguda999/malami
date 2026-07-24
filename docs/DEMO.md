@@ -5,7 +5,8 @@ it's a structured learning companion, not a chatbot.
 
 ## Before the demo
 ```bash
-bash backend/scripts/pull_models.sh                       # once, with internet
+bash backend/scripts/pull_models.sh                       # once, with internet (Gemma models)
+bash frontend/scripts/fetch_whisper.sh                     # once, with internet (offline voice, optional)
 bash backend/scripts/classroom_mode.sh                     # builds + serves API+PWA on :8000, LAN-bound
 ```
 Open `http://localhost:8000` on the presenting laptop. Have a second phone ready on the
@@ -50,8 +51,11 @@ hackathon entry we looked at that used an open chat UI blended together for judg
 
 ## 4. Mastery bar + "learn next" (20s)
 - Point at the mastery bar and % under the quiz — it updates from the grading loop.
-- Click **Koyi na gaba** → jumps straight into the next topic in the (small, curated) topic
-  chain, e.g. Newton's Laws → Momentum — shows the loop keeps going past one question.
+- Click **Koyi na gaba** → jumps into the next topic **Gemma itself suggested** for this
+  lesson (no hardcoded curriculum) — shows the loop keeps going past one question.
+- Optional: ask a **university-level** question (e.g. `Explain eigenvalues of a linear
+  transformation`) to show the same app auto-adapting depth/vocabulary for a uni student —
+  no toggle, Gemma infers the level from the question.
 
 ## 5. Classroom LAN mode — the "wow" moment (45s)
 - Click **Bude aji** in the header → full-screen QR + LAN URL.
@@ -76,10 +80,12 @@ hackathon entry we looked at that used an open chat UI blended together for judg
 - Tap the mic in the composer, ask a short question in Hausa, let it transcribe.
 - Narrate honestly: "Speech-to-text runs on-device via a WASM Whisper model — deliberately
   not the browser's built-in speech API, which is actually cloud-based in most browsers
-  and would break our offline story. Hausa is a low-resource language for Whisper too, so
-  we show the transcript for the student to check before sending, rather than auto-firing
-  it." Tap the speaker icon on an answer to hear TTS read it back (note if the device has
-  no Hausa voice installed — it says so on screen rather than mispronouncing silently).
+  and would break our offline story. The model + runtime are served from this laptop
+  (`/models`, `/ort`) — no CDN, works with Wi-Fi off, even on the LAN-joined phones. Hausa
+  is a low-resource language for Whisper too, so we show the transcript for the student to
+  check before sending, rather than auto-firing it." Tap the speaker icon on an answer to
+  hear TTS read it back (note if the device has no Hausa voice installed — it says so on
+  screen rather than mispronouncing silently).
 
 ## 9. Impact & honesty (20s)
 - Impact: local-language, structured tutoring that scales to a classroom, not a device;

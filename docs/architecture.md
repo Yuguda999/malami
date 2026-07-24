@@ -45,8 +45,13 @@ stays entirely in-browser for voice) — nothing leaves the device/LAN.
 - **speed** — the model is kept resident (`keep_alive=-1`), prewarmed at boot in a
   background task (server accepts connections immediately), and output is capped
   (`num_predict`) so generations stay short on CPU.
+- **level** — no toggle: the tutor/lesson/quiz/vision system prompts instruct Gemma to
+  infer secondary vs university from the question and scale depth, register, and technical
+  vocabulary. The "learn next" topic is likewise Gemma-generated per lesson (`next_topic`),
+  not a hardcoded curriculum.
 - **lesson** — text + kind (`solve`/`explain`) → `LESSON_SYSTEM` → `gemma3:4b` asked for a
-  structured JSON object (explanation, key terms, steps, mistakes, mini-quiz, summary) →
+  structured JSON object (explanation, key terms, steps, mistakes, mini-quiz, summary,
+  next_topic) →
   `_normalize_lesson` (lenient: same fence/prose-stripping as quiz parsing, always returns
   the full shape so the UI never special-cases a parse failure).
 - **grade** — question + reference + student's typed answer → `gemma3:4b` → lenient
@@ -87,6 +92,8 @@ would add heavy deps and solve a problem malami doesn't have.
 ## Offline guarantee
 The only network address in the codebase is `OLLAMA_HOST` (default `localhost:11434`), plus
 the LAN itself in classroom mode (still no WAN/internet). No telemetry, no external APIs.
-Two one-time download exceptions, both done before the demo: `scripts/pull_models.sh`
-(Gemma models) and the Whisper model weights (fetched once by `@xenova/transformers` on
-first voice use, then cached in the browser — same "download once, then offline" shape).
+Two one-time download exceptions, both done before the demo: `backend/scripts/pull_models.sh`
+(Gemma models) and `frontend/scripts/fetch_whisper.sh` (Whisper model + onnxruntime WASM into
+`public/`). After the latter, voice too is fully self-hosted — served from the app's own
+origin (`/models`, `/ort`), no CDN at runtime — so it works air-gapped, including on phones
+that join over the classroom LAN.
