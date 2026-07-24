@@ -2,6 +2,8 @@
 so services stay model-agnostic and tests can mock this module cleanly."""
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 from ollama import AsyncClient
 
 from . import config
@@ -16,13 +18,7 @@ def _get_client() -> AsyncClient:
     return _client
 
 
-async def chat(
-    model: str,
-    system: str | None,
-    user: str,
-    images: list[bytes] | None = None,
-) -> str:
-    """Single-turn chat. `images` are raw bytes (Ollama accepts bytes/base64/path)."""
+def _build_messages(system: str | None, user: str, images: list[bytes] | None) -> list[dict]:
     messages: list[dict] = []
     if system:
         messages.append({"role": "system", "content": system})
@@ -30,13 +26,43 @@ async def chat(
     if images:
         user_msg["images"] = images
     messages.append(user_msg)
+    return messages
 
+
+async def chat(
+    model: str,
+    system: str | None,
+    user: str,
+    images: list[bytes] | None = None,
+) -> str:
+    """Single-turn chat. `images` are raw bytes (Ollama accepts bytes/base64/path)."""
     resp = await _get_client().chat(
         model=model,
-        messages=messages,
+        messages=_build_messages(system, user, images),
         options=config.GEN_OPTIONS,
+        keep_alive=config.KEEP_ALIVE,
     )
     return resp["message"]["content"].strip()
+
+
+async def chat_stream(
+    model: str,
+    system: str | None,
+    user: str,
+    images: list[bytes] | None = None,
+) -> AsyncIterator[str]:
+    """Streaming single-turn chat: yields content deltas as the model generates them."""
+    stream = await _get_client().chat(
+        model=model,
+        messages=_build_messages(system, user, images),
+        options=config.GEN_OPTIONS,
+        keep_alive=config.KEEP_ALIVE,
+        stream=True,
+    )
+    async for part in stream:
+        piece = part.get("message", {}).get("content", "")
+        if piece:
+            yield piece
 
 
 async def list_models() -> list[str]:

@@ -55,6 +55,20 @@ export interface JoinInfo {
   qr_png_base64: string
 }
 
+// One NDJSON line from /api/companion/stream. `section` discriminates the shape.
+export type StreamSection =
+  | { section: 'intent'; intent: 'solve' | 'explain' | 'quiz' | 'translate'; topic: string }
+  | { section: 'explanation'; text: string }
+  | { section: 'step'; text: string }
+  | { section: 'answer'; text: string }
+  | { section: 'term'; en: string; ha: string; meaning: string }
+  | { section: 'mistake'; text: string }
+  | { section: 'quiz'; q: string; a: string }
+  | { section: 'summary'; text: string }
+  | { section: 'translate'; text: string; src: string; tgt: string; model: string }
+  | { section: 'done' }
+  | { section: 'error'; message: string }
+
 async function postJSON<T>(path: string, body: unknown): Promise<T> {
   const r = await fetch(`${BASE}${path}`, {
     method: 'POST',
@@ -77,8 +91,76 @@ export const api = {
 
   companion: (text: string) => postJSON<CompanionResp>('/api/companion', { text }),
 
+  // Streaming companion: reads NDJSON (one section dict per line) and fires `onSection`
+  // as each arrives, so the UI renders progressively. Resolves when the stream ends.
+  companionStream: async (
+    text: string,
+    onSection: (s: StreamSection) => void,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const r = await fetch(`${BASE}/api/companion/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal,
+    })
+    if (!r.ok || !r.body) throw new Error(r.statusText || 'stream failed')
+    const reader = r.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let nl: number
+      while ((nl = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, nl).trim()
+        buffer = buffer.slice(nl + 1)
+        if (line) {
+          try {
+            onSection(JSON.parse(line) as StreamSection)
+          } catch {
+            /* skip a malformed line rather than aborting the whole stream */
+          }
+        }
+      }
+    }
+    const last = buffer.trim()
+    if (last) {
+      try {
+        onSection(JSON.parse(last) as StreamSection)
+      } catch {
+        /* ignore trailing partial */
+      }
+    }
+  },
+
   grade: (question: string, reference: string, student_answer: string) =>
     postJSON<GradeResp>('/api/grade', { question, reference, student_answer }),
+
+  // Streamed plain-text follow-up on a lesson. `context` carries the prior lesson +
+  // earlier turns so Gemma keeps the thread. Fires onDelta with each text chunk.
+  followupStream: async (
+    context: string,
+    question: string,
+    onDelta: (chunk: string) => void,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const r = await fetch(`${BASE}/api/followup/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context, question }),
+      signal,
+    })
+    if (!r.ok || !r.body) throw new Error(r.statusText || 'stream failed')
+    const reader = r.body.getReader()
+    const decoder = new TextDecoder()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      onDelta(decoder.decode(value, { stream: true }))
+    }
+  },
 
   joinInfo: async (): Promise<JoinInfo> => {
     const r = await fetch(`${BASE}/api/join_info`)

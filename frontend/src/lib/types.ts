@@ -24,8 +24,18 @@ export interface LessonCardData {
   summary_ha: string
 }
 
+// A follow-up turn appended to a lesson — the multi-turn continuation. Plain streamed
+// text, kept as a small threaded trail under the structured card.
+export interface FollowupTurn {
+  id: string
+  question: string
+  answer: string
+  pending?: boolean
+  error?: boolean
+}
+
 // One structured interaction — NOT a chat message. Only one of card/quizItems/translation
-// is populated, keyed by `intent`.
+// is populated, keyed by `intent`. `followups` holds any continuation turns.
 export interface Lesson {
   id: string
   input: string
@@ -35,6 +45,7 @@ export interface Lesson {
   card?: LessonCardData
   quizItems?: QuizItem[]
   translation?: TranslateResult
+  followups?: FollowupTurn[]
   pending?: boolean
   error?: boolean
   errorMsg?: string

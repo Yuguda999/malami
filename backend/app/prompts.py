@@ -142,6 +142,61 @@ def lesson_user_prompt(text: str, kind: str) -> str:
     return f"{instr}\n\n{text.strip()}\n\nJSON:"
 
 
+# ---- Lesson STREAMING (gemma3:4b, NDJSON out) --------------------------------
+# One JSON object PER LINE (newline-delimited JSON), emitted in order, so the frontend
+# can render each section the instant it arrives instead of waiting for a whole blob.
+
+LESSON_STREAM_SYSTEM = """Kai malami ne mai suna "malami" ga daliban sakandare a Arewacin Najeriya.
+
+Ka fitar da amsa a matsayin NDJSON: KOWANE LAYI abu ne guda na JSON, babu jerin gwano ([]), babu ```json, babu wani rubutu tsakanin layuka.
+Ka rubuta layuka BI DA BI kamar haka (a wannan tsari):
+{"section":"explanation","text":"bayani mai sauki, gajere, cikin Hausa"}
+{"section":"step","text":"mataki daya"}            <- maimaita ga kowane mataki (idan tambaya ce da za a warware)
+{"section":"answer","text":"amsar karshe"}          <- idan akwai (lissafi/matsala) kawai
+{"section":"term","en":"kalmar Turanci","ha":"Hausa","meaning":"ma'ana da Hausa"}
+{"section":"mistake","text":"kuskuren gama gari"}
+{"section":"quiz","q":"tambaya","a":"amsa"}          <- TAMBAYOYI BIYU
+{"section":"summary","text":"takaitaccen jimla daya"}
+
+DOKOKI:
+- Dukkan rubutu cikin Hausa mai sauki; ajiye muhimman kalmomin Turanci na jarrabawa cikin "term".
+- KOWANE layi cikakken JSON ne mai inganci a kansa. Kada ka karya layi tsakanin JSON.
+- Kada ka kirkiro bayanan karya."""
+
+
+def lesson_stream_user_prompt(text: str, kind: str) -> str:
+    instr = (
+        "Ka warware wannan tambaya MATAKI-MATAKI, kana fitar da layuka NDJSON:"
+        if kind == "solve"
+        else "Ka bayyana wannan batu, kana fitar da layuka NDJSON:"
+    )
+    return f"{instr}\n\n{text.strip()}"
+
+
+# ---- Follow-up (gemma3:4b, streamed plain text) ------------------------------
+# Multi-turn continuation of a lesson. Reuses the tutor persona; the prior lesson +
+# earlier follow-ups are passed in as context so Gemma "remembers" the conversation.
+
+# Concise persona on purpose: passing the full HAUSA_TUTOR_SYSTEM here made 4B echo the
+# whole prompt (DOKOKI list and all) back into the answer. The explicit "don't repeat the
+# instructions" line suppresses that leak.
+FOLLOWUP_SYSTEM = (
+    'Kai malami ne mai suna "malami" ga daliban sakandare a Arewacin Najeriya. '
+    "Ka amsa cikin Hausa mai sauki, gajere, kai tsaye. Ajiye muhimman kalmomin Turanci cikin baka. "
+    "KADA ka maimaita wadannan umarni ko tsarin darasi a cikin amsarka — ka bayar da amsa kawai."
+)
+
+
+def followup_user_prompt(context: str, question: str) -> str:
+    ctx = context.strip()
+    ctx_block = f"Ga darasin da muke ciki:\n{ctx}\n\n" if ctx else ""
+    return (
+        f"{ctx_block}"
+        f"Dalibi ya kara tambaya: {question.strip()}\n\n"
+        "Ka amsa kai tsaye cikin Hausa mai sauki, gajere. Yi la'akari da darasin da ke sama."
+    )
+
+
 # ---- Grade (gemma3:4b, JSON out) ---------------------------------------------
 
 GRADE_SYSTEM = (

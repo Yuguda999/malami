@@ -1,17 +1,86 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api } from './lib/api'
+import { api, type StreamSection } from './lib/api'
 import { Sidebar } from './components/Sidebar'
 import { Composer } from './components/Composer'
 import { HomeScreen } from './components/HomeScreen'
 import { LessonCard } from './components/LessonCard'
 import { JoinQR } from './components/JoinQR'
 import { MenuIcon, QrIcon } from './components/icons'
-import type { Lesson, Mode, TopicMastery } from './lib/types'
+import type { Lesson, LessonCardData, Mode, TopicMastery } from './lib/types'
 import {
   loadLessons, saveLessons, titleFrom, uid,
   loadMastery, saveMastery, recordAttempt, masteryPercent,
 } from './lib/store'
 import { nextTopicFor } from './lib/curriculum'
+
+const EMPTY_CARD: LessonCardData = {
+  simple_explanation_ha: '',
+  key_terms: [],
+  example_ha: '',
+  steps: [],
+  final_answer_ha: '',
+  common_mistakes_ha: [],
+  mini_quiz: [],
+  summary_ha: '',
+}
+
+// Fold one streamed NDJSON section into the growing lesson, immutably. The card fills in
+// section-by-section as lines arrive, so the UI renders progressively.
+function applySection(l: Lesson, s: StreamSection): Lesson {
+  const card = l.card ?? EMPTY_CARD
+  switch (s.section) {
+    case 'intent':
+      // Keep the spinner up until the first *content* section lands — the intent marker
+      // alone would otherwise flash an empty card.
+      return {
+        ...l,
+        intent: s.intent,
+        topic: s.topic || l.topic,
+        card: s.intent === 'solve' || s.intent === 'explain' ? card : l.card,
+      }
+    case 'explanation':
+      return {
+        ...l,
+        pending: false,
+        card: { ...card, simple_explanation_ha: card.simple_explanation_ha ? `${card.simple_explanation_ha} ${s.text}` : s.text },
+      }
+    case 'step':
+      return { ...l, card: { ...card, steps: [...card.steps, s.text] } }
+    case 'answer':
+      return { ...l, card: { ...card, final_answer_ha: s.text } }
+    case 'term':
+      return { ...l, card: { ...card, key_terms: [...card.key_terms, { term_en: s.en, term_ha: s.ha, meaning_ha: s.meaning }] } }
+    case 'mistake':
+      return { ...l, card: { ...card, common_mistakes_ha: [...card.common_mistakes_ha, s.text] } }
+    case 'quiz':
+      return l.intent === 'quiz'
+        ? { ...l, pending: false, quizItems: [...(l.quizItems ?? []), { q_ha: s.q, answer_ha: s.a }] }
+        : { ...l, card: { ...card, mini_quiz: [...card.mini_quiz, { q_ha: s.q, answer_ha: s.a }] } }
+    case 'summary':
+      return { ...l, card: { ...card, summary_ha: s.text } }
+    case 'translate':
+      return { ...l, pending: false, translation: { translation: s.text, src: s.src, tgt: s.tgt, model: s.model } }
+    case 'error':
+      return { ...l, pending: false, error: true, errorMsg: s.message }
+    case 'done':
+      return { ...l, pending: false }
+    default:
+      return l
+  }
+}
+
+// Compact context string sent with a follow-up so Gemma remembers the lesson + prior turns.
+function buildContext(l: Lesson): string {
+  const parts: string[] = [`Batu: ${l.topic}`]
+  if (l.card?.simple_explanation_ha) parts.push(`Bayani: ${l.card.simple_explanation_ha}`)
+  if (l.card?.final_answer_ha) parts.push(`Amsar karshe: ${l.card.final_answer_ha}`)
+  if (l.translation) parts.push(`Fassara: ${l.translation.translation}`)
+  for (const t of l.followups ?? []) {
+    parts.push(`Tambaya: ${t.question}`)
+    if (t.answer) parts.push(`Amsa: ${t.answer}`)
+  }
+  return parts.join('\n')
+}
 
 export default function App() {
   const [lessons, setLessons] = useState<Lesson[]>(loadLessons)
@@ -33,6 +102,18 @@ export default function App() {
 
   async function handleSend(text: string, image: File | null, sendMode: Mode) {
     if (loading) return
+    // If a lesson is open and this is a plain free-form question (no image, not an explicit
+    // quiz/translate pick), continue that lesson as a follow-up instead of starting a new
+    // topic. Explicit quiz/translate/photo still spawn a fresh lesson.
+    if (activeId && sendMode === 'ask' && !image && text.trim()) {
+      setLoading(true)
+      try {
+        await handleFollowup(activeId, text)
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
     const id = uid()
     const pending: Lesson = {
       id,
@@ -72,17 +153,10 @@ export default function App() {
         const r = await api.translate(text, 'auto')
         patchLesson(id, (l) => ({ ...l, intent: 'translate', pending: false, translation: r }))
       } else {
-        // Free-form 'ask': Gemma itself routes to solve/explain/quiz/translate.
-        const r = await api.companion(text)
-        patchLesson(id, (l) => ({
-          ...l,
-          intent: r.intent,
-          topic: r.topic || l.topic,
-          pending: false,
-          card: r.lesson,
-          quizItems: r.quiz,
-          translation: r.translate,
-        }))
+        // Free-form 'ask': Gemma routes intent, then streams the answer section-by-section
+        // (NDJSON) so the lesson card fills in live instead of waiting for the whole blob.
+        await api.companionStream(text, (s) => patchLesson(id, (l) => applySection(l, s)))
+        patchLesson(id, (l) => (l.pending ? { ...l, pending: false } : l))
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -115,6 +189,34 @@ export default function App() {
     const r = await api.grade(question, reference, studentAnswer)
     setMastery((prev) => recordAttempt(prev, topic, r.correct))
     return r
+  }
+
+  async function handleFollowup(lessonId: string, question: string) {
+    const q = question.trim()
+    const lesson = lessons.find((l) => l.id === lessonId)
+    if (!q || !lesson) return
+    const turnId = uid()
+    const context = buildContext(lesson) // built from state BEFORE this turn => prior turns included
+    patchLesson(lessonId, (l) => ({
+      ...l,
+      followups: [...(l.followups ?? []), { id: turnId, question: q, answer: '', pending: true }],
+    }))
+
+    const patchTurn = (fn: (t: { id: string; question: string; answer: string; pending?: boolean; error?: boolean }) => typeof t) =>
+      patchLesson(lessonId, (l) => ({
+        ...l,
+        followups: (l.followups ?? []).map((t) => (t.id === turnId ? fn(t) : t)),
+      }))
+
+    try {
+      await api.followupStream(context, q, (delta) =>
+        patchTurn((t) => ({ ...t, answer: t.answer + delta, pending: false })),
+      )
+      patchTurn((t) => ({ ...t, pending: false }))
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      patchTurn((t) => ({ ...t, pending: false, error: true, answer: t.answer || `Kuskure: ${msg}` }))
+    }
   }
 
   const practiceMore = (topic: string) => handleSend(topic, null, 'quiz')
@@ -169,6 +271,7 @@ export default function App() {
                 nextTopic={nextTopicFor(active.topic)}
                 onPracticeMore={() => practiceMore(active.topic)}
                 onNextTopic={() => goNextTopic(active.topic)}
+                onFollowup={(q) => handleFollowup(active.id, q)}
               />
             </div>
           ) : (

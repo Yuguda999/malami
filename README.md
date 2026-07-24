@@ -95,10 +95,12 @@ phones, not production scale.
 ## API
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/companion` | `{text}` | `{intent, topic, lesson?\|quiz?\|translate?}` — **agentic entry point**: Gemma routes intent, dispatches, normalizes the result |
+| POST | `/api/companion/stream` | `{text}` | **NDJSON stream** — one section dict per line (`intent`, `explanation`, `step`, `answer`, `term`, `mistake`, `quiz`, `summary`, `done`) so the UI renders progressively. The default path the UI uses. |
+| POST | `/api/companion` | `{text}` | `{intent, topic, lesson?\|quiz?\|translate?}` — non-streaming **agentic entry point**: Gemma routes intent, dispatches, normalizes the result |
 | POST | `/api/ask` | `{text, mode: explain\|stepbystep}` | `{answer_ha}` |
 | POST | `/api/translate` | `{text, direction: en2ha\|ha2en\|auto}` | `{translation, src, tgt}` |
 | POST | `/api/quiz` | `{topic, n, level}` | `{questions:[{q_ha, answer_ha}]}` |
+| POST | `/api/followup/stream` | `{context, question}` | **text stream** — multi-turn follow-up on a lesson; `context` carries the prior lesson + earlier turns so Gemma keeps the thread |
 | POST | `/api/grade` | `{question, reference, student_answer}` | `{correct, feedback_ha}` |
 | POST | `/api/vision` | multipart `image` + `prompt` | `{answer_ha}` |
 | GET | `/api/join_info` | — | `{lan_url, qr_png_base64}` — classroom join QR, generated locally, no network |
@@ -108,6 +110,9 @@ phones, not production scale.
 Backend, env-overridable (see `backend/app/config.py`): `OLLAMA_HOST`, `MALAMI_TUTOR_MODEL`,
 `MALAMI_TRANSLATE_MODEL`, `MALAMI_TEMPERATURE`, `MALAMI_TIMEOUT`, `MALAMI_MAX_IMAGE_BYTES`,
 `MALAMI_CORS_ORIGINS`, `MALAMI_SERVE_STATIC` (classroom LAN mode — mounts `frontend/dist`).
+**Speed knobs:** `MALAMI_NUM_PREDICT` (output cap, default 640), `MALAMI_NUM_THREAD`
+(0 = auto), `MALAMI_KEEP_ALIVE` (model residency, default `-1` = never unload),
+`MALAMI_PREWARM` (1 = warm the model at boot, in the background so startup isn't blocked).
 Frontend: `VITE_API_BASE` (backend URL, default `http://localhost:8000`),
 `VITE_WHISPER_MODEL` (voice STT model, default `Xenova/whisper-base`).
 
@@ -124,9 +129,24 @@ Disable networking, then use the app. The frontend shell is cached by the PWA se
 worker; the only runtime traffic is frontend → backend → `localhost:11434` (Ollama), all
 local. The badge stays green. See `docs/DEMO.md` for the judge walkthrough.
 
+## Speed & streaming
+- **Streaming:** `/api/companion/stream` emits the lesson section-by-section (NDJSON), so
+  the card fills in as Gemma generates — first content in a few seconds instead of waiting
+  for the whole answer. A brace-matching scanner harvests each JSON object from the token
+  stream even when the 4B model emits a pretty-printed array instead of clean NDJSON
+  (`backend/app/services.py::_stream_json_objects`).
+- **Heuristic-first routing:** math/quiz/translate inputs skip the router model call
+  entirely (`route_intent_fast`) — only ambiguous concept text pays for the extra
+  classification round-trip.
+- **Model stays hot:** `keep_alive=-1` + background prewarm at boot avoid cold-reload
+  stalls mid-demo.
+- **Capped output + tuned threads** (`num_predict`, `num_thread`) keep generations short
+  and CPU-saturating.
+
 ## Notes & known limits
 - On a CPU box, the first generation after startup is slow (model load); vision is
-  ~30s+/image. The UI shows a "yana tunani…" spinner.
+  ~30s+/image. The UI shows a "yana tunani…" spinner. Streaming hides most of this on the
+  text path by showing sections as they land.
 - **Translation routing:** `ha→en` uses `translategemma:4b` (clean); `en→ha` uses
   `gemma3:4b` because TranslateGemma tends to emit Ajami (Arabic-script) Hausa, whereas
   Nigerian schools use Boko (Latin). Full **sentences** translate well; isolated technical

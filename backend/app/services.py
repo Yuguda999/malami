@@ -136,6 +136,15 @@ def _heuristic_intent(text: str) -> dict:
     return {"intent": intent, "topic": text.strip()[:80], "direction": direction}
 
 
+def _confident_intent(text: str) -> dict | None:
+    """When a hint regex fires, the intent is obvious — return it WITHOUT a model call.
+    This is the main latency win: math/quiz/translate inputs skip the router round-trip
+    entirely. Ambiguous plain-concept text returns None so the caller asks the model."""
+    if _QUIZ_HINT.search(text) or _TRANSLATE_HINT.search(text) or _MATH_HINT.search(text):
+        return _heuristic_intent(text)
+    return None
+
+
 async def route_intent(text: str) -> dict:
     """Gemma decides the pipeline (solve/explain/quiz/translate); falls back to a
     heuristic if the router's output isn't valid JSON."""
@@ -152,6 +161,13 @@ async def route_intent(text: str) -> dict:
         "topic": str(data.get("topic") or text.strip()[:80]),
         "direction": data.get("direction") or None,
     }
+
+
+async def route_intent_fast(text: str) -> dict:
+    """Speed-first routing: skip the model call when the intent is obvious (math/quiz/
+    translate hints), only invoke Gemma's router for genuinely ambiguous concept text.
+    Keeps the agentic routing where it adds value, cuts a whole round-trip where it doesn't."""
+    return _confident_intent(text) or await route_intent(text)
 
 
 # ---- lesson (structured, non-chat output) --------------------------------------
@@ -208,7 +224,7 @@ async def grade(question: str, reference: str, student_answer: str) -> dict:
 async def companion(text: str) -> dict:
     """Single entry point: route intent, dispatch to the right worker, normalize the
     result into one common shape the frontend renders uniformly regardless of intent."""
-    route = await route_intent(text)
+    route = await route_intent_fast(text)
     intent = route["intent"]
     if intent == "quiz":
         questions = await quiz(route["topic"], 3)
@@ -257,6 +273,113 @@ def join_info(port: int = 8000) -> dict:
     img.save(buf, format="PNG")
     qr_png_base64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return {"lan_url": url, "qr_png_base64": qr_png_base64}
+
+
+def _valid_json_line(line: str) -> dict | None:
+    """Turn one raw NDJSON line from the model into a validated dict, or None to skip it.
+    Tolerates blank lines, stray ``` fences, and the curly-quote close quirk."""
+    s = line.strip()
+    if not s or s.startswith("```"):
+        return None
+    try:
+        obj = json.loads(s)
+    except json.JSONDecodeError:
+        try:
+            obj = json.loads(_repair_curly_quote_close(s))
+        except json.JSONDecodeError:
+            return None
+    return obj if isinstance(obj, dict) else None
+
+
+async def _stream_json_objects(model: str, system: str, user: str):
+    """Harvest complete top-level JSON objects from the model's token stream as each one
+    closes, and yield it immediately — so sections render progressively.
+
+    We do NOT rely on the model emitting one-object-per-line NDJSON: 4B models routinely
+    ignore that and emit a pretty-printed JSON *array* inside a ```json fence instead. A
+    brace-matching scanner (string/escape aware) picks each balanced `{...}` object out of
+    the growing buffer regardless of array wrapping, fences, or pretty-printing."""
+    buf = ""
+    scanned = 0        # index up to which buf has been scanned
+    depth = 0          # brace nesting depth
+    start = -1         # start index of the object currently being built
+    in_str = False
+    esc = False
+    async for piece in oc.chat_stream(model, system, user):
+        buf += piece
+        i = scanned
+        while i < len(buf):
+            ch = buf[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            elif ch == '"':
+                in_str = True
+            elif ch == "{":
+                if depth == 0:
+                    start = i
+                depth += 1
+            elif ch == "}" and depth > 0:
+                depth -= 1
+                if depth == 0 and start != -1:
+                    obj = _valid_json_line(buf[start : i + 1])
+                    if obj is not None:
+                        yield obj
+                    start = -1
+            i += 1
+        scanned = i
+
+
+async def companion_stream(text: str):
+    """Streaming counterpart of companion(): yields section dicts as they're produced.
+    First a routing dict, then per-section dicts, finally a done marker. main.py serializes
+    each dict to an NDJSON line for the HTTP response."""
+    route = await route_intent_fast(text)
+    intent = route["intent"]
+    topic = route["topic"]
+    yield {"section": "intent", "intent": intent, "topic": topic}
+
+    if intent == "quiz":
+        for q in await quiz(topic, 3):
+            yield {"section": "quiz", "q": q["q_ha"], "a": q["answer_ha"]}
+    elif intent == "translate":
+        r = await translate(text, route.get("direction") or "auto")
+        yield {
+            "section": "translate",
+            "text": r["translation"],
+            "src": r["src"],
+            "tgt": r["tgt"],
+            "model": r["model"],
+        }
+    else:
+        kind = "solve" if intent == "solve" else "explain"
+        user = prompts.lesson_stream_user_prompt(text, kind)
+        async for obj in _stream_json_objects(config.TUTOR_MODEL, prompts.LESSON_STREAM_SYSTEM, user):
+            if obj.get("section"):  # ignore any stray non-section object the model emits
+                yield obj
+
+    yield {"section": "done"}
+
+
+async def followup_stream(context: str, question: str):
+    """Streamed plain-text answer to a follow-up question, given the prior lesson +
+    earlier turns as context. Yields token deltas."""
+    user = prompts.followup_user_prompt(context, question)
+    async for piece in oc.chat_stream(config.TUTOR_MODEL, prompts.FOLLOWUP_SYSTEM, user):
+        yield piece
+
+
+async def prewarm() -> None:
+    """Fire a tiny generation so the model is resident before the first real request.
+    Best-effort: swallow errors (Ollama may be down / model not pulled yet at boot)."""
+    try:
+        await oc.chat(config.TUTOR_MODEL, None, "Sannu")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 async def health() -> dict:

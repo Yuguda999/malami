@@ -31,11 +31,20 @@ phone on the same local WiFi. All runtime data flows frontend → backend → lo
 stays entirely in-browser for voice) — nothing leaves the device/LAN.
 
 ## Request flows
-- **companion (agentic entry point)** — free-form text → `route_intent` asks `gemma3:4b`
-  for strict JSON `{intent, topic, direction}`; on parse failure, `_heuristic_intent`
-  (regex on digits/operators/keywords) decides instead, so a single bad generation never
-  breaks the flow. The chosen intent dispatches to `lesson`/`quiz`/`translate`, and the
-  result is normalized into one shape the frontend renders uniformly.
+- **companion (agentic entry point)** — free-form text → `route_intent_fast`: if a hint
+  regex fires (math/quiz/translate) the intent is obvious and the router model call is
+  **skipped entirely** (the main latency win); only ambiguous concept text asks `gemma3:4b`
+  for `{intent, topic, direction}`, with `_heuristic_intent` as the parse-failure fallback.
+  The chosen intent dispatches to `lesson`/`quiz`/`translate`, normalized into one shape.
+- **companion/stream** — same routing, but the lesson is streamed as NDJSON: `chat_stream`
+  yields token deltas, and `_stream_json_objects` brace-matches complete JSON objects out
+  of the growing buffer and forwards each the instant it closes — robust to the 4B model
+  emitting a pretty-printed array in a ```json fence instead of true NDJSON. The frontend
+  folds each section into the lesson card as it arrives (`applySection` in `App.tsx`), so
+  the card fills in progressively instead of after one big blocking call.
+- **speed** — the model is kept resident (`keep_alive=-1`), prewarmed at boot in a
+  background task (server accepts connections immediately), and output is capped
+  (`num_predict`) so generations stay short on CPU.
 - **lesson** — text + kind (`solve`/`explain`) → `LESSON_SYSTEM` → `gemma3:4b` asked for a
   structured JSON object (explanation, key terms, steps, mistakes, mini-quiz, summary) →
   `_normalize_lesson` (lenient: same fence/prose-stripping as quiz parsing, always returns

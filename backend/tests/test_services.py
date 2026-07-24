@@ -221,22 +221,138 @@ def test_grade_falls_back_on_bad_json():
 
 # ---- companion ----------------------------------------------------------------------
 
+# NOTE: companion() uses route_intent_fast — inputs with a math/quiz/translate hint skip
+# the model router entirely (the speed win), so these confident cases make just ONE model
+# call (the worker), not two.
+
 def test_companion_routes_to_lesson():
-    router_raw = '{"intent": "solve", "topic": "linear equations", "direction": null}'
+    # "Solve 2x+5=11" has a math hint => confident solve => only the lesson call happens.
     lesson_raw = '{"simple_explanation_ha": "e", "final_answer_ha": "x = 3"}'
-    with patch("app.services.oc.chat", new=AsyncMock(side_effect=[router_raw, lesson_raw])):
+    with patch("app.services.oc.chat", new=AsyncMock(return_value=lesson_raw)):
         out = run(services.companion("Solve 2x+5=11"))
     assert out["intent"] == "solve"
     assert out["lesson"]["final_answer_ha"] == "x = 3"
 
 
 def test_companion_routes_to_quiz():
-    router_raw = '{"intent": "quiz", "topic": "photosynthesis", "direction": null}'
+    # quiz keyword => confident => only the quiz call happens.
     quiz_raw = '[{"q_ha": "q1", "answer_ha": "a1"}]'
-    with patch("app.services.oc.chat", new=AsyncMock(side_effect=[router_raw, quiz_raw])):
+    with patch("app.services.oc.chat", new=AsyncMock(return_value=quiz_raw)):
         out = run(services.companion("Give me a quiz on photosynthesis"))
     assert out["intent"] == "quiz"
     assert out["quiz"] == [{"q_ha": "q1", "answer_ha": "a1"}]
+
+
+# ---- route_intent_fast (heuristic-first, skips model when confident) --------------
+
+def test_route_intent_fast_skips_model_for_math():
+    # Math hint => confident => NO model round-trip.
+    with patch("app.services.oc.chat", new=AsyncMock()) as m:
+        out = run(services.route_intent_fast("Solve 2x + 5 = 11"))
+    assert out["intent"] == "solve"
+    m.assert_not_called()
+
+
+def test_route_intent_fast_skips_model_for_quiz_keyword():
+    with patch("app.services.oc.chat", new=AsyncMock()) as m:
+        out = run(services.route_intent_fast("Give me a quiz on gravity"))
+    assert out["intent"] == "quiz"
+    m.assert_not_called()
+
+
+def test_route_intent_fast_calls_model_when_ambiguous():
+    # Plain concept text, no hints => ask the model router.
+    raw = '{"intent": "explain", "topic": "volcanoes", "direction": null}'
+    with patch("app.services.oc.chat", new=AsyncMock(return_value=raw)) as m:
+        out = run(services.route_intent_fast("Tell me about volcanoes"))
+    assert out["intent"] == "explain"
+    m.assert_called_once()
+
+
+# ---- streaming helpers ------------------------------------------------------------
+
+def _async_stream(chunks):
+    async def gen(*_a, **_k):
+        for c in chunks:
+            yield c
+    return gen
+
+
+def test_valid_json_line():
+    assert services._valid_json_line('{"section":"step","text":"a"}') == {"section": "step", "text": "a"}
+    assert services._valid_json_line("") is None
+    assert services._valid_json_line("```json") is None
+    assert services._valid_json_line("not json") is None
+    assert services._valid_json_line('[1,2]') is None  # arrays rejected, we want objects
+
+
+def test_stream_json_objects_reassembles_split_tokens():
+    # Model emits tokens that split objects mid-way — the scanner must reassemble.
+    chunks = ['{"section":"expl', 'anation","text":"hi"}\n{"section":', '"answer","text":"x=3"}']
+    with patch("app.services.oc.chat_stream", new=_async_stream(chunks)):
+        async def collect():
+            return [o async for o in services._stream_json_objects("m", "sys", "usr")]
+        out = run(collect())
+    assert out == [
+        {"section": "explanation", "text": "hi"},
+        {"section": "answer", "text": "x=3"},
+    ]
+
+
+def test_stream_json_objects_harvests_from_pretty_printed_array():
+    # The real-world 4B failure mode: a pretty-printed JSON array in a ```json fence,
+    # NOT NDJSON. The brace-matcher must still pull each object out progressively.
+    raw = (
+        '```json\n[\n'
+        '  {\n    "section": "explanation",\n    "text": "e"\n  },\n'
+        '  {\n    "section": "step",\n    "text": "1. a"\n  },\n'
+        '  {\n    "section": "answer",\n    "text": "x = 3"\n  }\n'
+        ']\n```'
+    )
+    # split into arbitrary chunks to simulate token streaming
+    chunks = [raw[i : i + 7] for i in range(0, len(raw), 7)]
+    with patch("app.services.oc.chat_stream", new=_async_stream(chunks)):
+        async def collect():
+            return [o async for o in services._stream_json_objects("m", "sys", "usr")]
+        out = run(collect())
+    assert out == [
+        {"section": "explanation", "text": "e"},
+        {"section": "step", "text": "1. a"},
+        {"section": "answer", "text": "x = 3"},
+    ]
+
+
+def test_stream_json_objects_respects_braces_in_strings():
+    # A brace inside a string value must not fool the depth counter.
+    chunks = ['{"section":"explanation","text":"use {} carefully"}']
+    with patch("app.services.oc.chat_stream", new=_async_stream(chunks)):
+        async def collect():
+            return [o async for o in services._stream_json_objects("m", "sys", "usr")]
+        out = run(collect())
+    assert out == [{"section": "explanation", "text": "use {} carefully"}]
+
+
+def test_companion_stream_solve_path():
+    # math => confident route (no model router call) => streams lesson NDJSON lines.
+    chunks = ['{"section":"explanation","text":"e"}\n', '{"section":"answer","text":"x = 3"}\n']
+    with patch("app.services.oc.chat_stream", new=_async_stream(chunks)):
+        async def collect():
+            return [o async for o in services.companion_stream("Solve 2x+5=11")]
+        out = run(collect())
+    assert out[0] == {"section": "intent", "intent": "solve", "topic": "Solve 2x+5=11"}
+    assert {"section": "answer", "text": "x = 3"} in out
+    assert out[-1] == {"section": "done"}
+
+
+def test_companion_stream_quiz_path():
+    quiz_raw = '[{"q_ha": "q1", "answer_ha": "a1"}]'
+    with patch("app.services.oc.chat", new=AsyncMock(return_value=quiz_raw)):
+        async def collect():
+            return [o async for o in services.companion_stream("Give me a quiz on gravity")]
+        out = run(collect())
+    assert out[0]["intent"] == "quiz"
+    assert {"section": "quiz", "q": "q1", "a": "a1"} in out
+    assert out[-1] == {"section": "done"}
 
 
 # ---- join_info (classroom LAN mode) ----------------------------------------------
@@ -249,8 +365,8 @@ def test_join_info_returns_url_and_qr():
 
 
 def test_companion_routes_to_translate():
-    router_raw = '{"intent": "translate", "topic": "x", "direction": "en2ha"}'
-    with patch("app.services.oc.chat", new=AsyncMock(side_effect=[router_raw, "Sannu"])):
+    # "Fassara" (translate) keyword => confident => only the translate call happens.
+    with patch("app.services.oc.chat", new=AsyncMock(return_value="Sannu")):
         out = run(services.companion("Fassara: hello"))
     assert out["intent"] == "translate"
     assert out["translate"]["translation"] == "Sannu"

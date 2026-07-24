@@ -2,16 +2,38 @@
 server and calls these endpoints. All inference is local (Ollama); no outbound internet."""
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config, services
 
-app = FastAPI(title="malami API", description="Offline Hausa Study Buddy — backend", version="0.2.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Prewarm the model in the BACKGROUND so the first student request isn't paying
+    # cold-load cost — but don't block startup on it, or the server would refuse
+    # connections until the warm-up generation finishes (~30s on CPU).
+    task = asyncio.create_task(services.prewarm()) if config.PREWARM else None
+    try:
+        yield
+    finally:
+        if task and not task.done():
+            task.cancel()
+
+
+app = FastAPI(
+    title="malami API",
+    description="Offline Hausa Study Buddy — backend",
+    version="0.3.0",
+    lifespan=lifespan,
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -47,6 +69,11 @@ class GradeReq(BaseModel):
     question: str = Field(..., min_length=1)
     reference: str = Field(..., min_length=1)
     student_answer: str = Field(..., min_length=1)
+
+
+class FollowupReq(BaseModel):
+    context: str = ""
+    question: str = Field(..., min_length=1)
 
 
 # ---- api ---------------------------------------------------------------------
@@ -97,6 +124,36 @@ async def api_companion(req: CompanionReq):
         return await services.companion(req.text)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Ollama error: {e}") from e
+
+
+@app.post("/api/companion/stream")
+async def api_companion_stream(req: CompanionReq):
+    """Streaming agentic entry point: newline-delimited JSON (NDJSON), one section dict per
+    line, so the frontend renders each lesson section the instant it's ready."""
+    import json
+
+    async def gen():
+        try:
+            async for obj in services.companion_stream(req.text):
+                yield json.dumps(obj, ensure_ascii=False) + "\n"
+        except Exception as e:  # noqa: BLE001 — surface the error as a final NDJSON line
+            yield json.dumps({"section": "error", "message": f"Ollama error: {e}"}, ensure_ascii=False) + "\n"
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson")
+
+
+@app.post("/api/followup/stream")
+async def api_followup_stream(req: FollowupReq):
+    """Streamed plain-text follow-up on a lesson — the multi-turn continuation path.
+    Prior lesson + earlier turns arrive in `context` so Gemma keeps the thread."""
+    async def gen():
+        try:
+            async for piece in services.followup_stream(req.context, req.question):
+                yield piece
+        except Exception as e:  # noqa: BLE001
+            yield f"\n[Kuskure: {e}]"
+
+    return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
 
 
 @app.post("/api/grade")

@@ -16,7 +16,14 @@ export function loadLessons(): Lesson[] {
     // Drop transient flags/blob URLs that don't survive a reload.
     return data
       .filter((l) => !l.pending)
-      .map((l) => ({ ...l, image: undefined, pending: false }))
+      .map((l) => ({
+        ...l,
+        image: undefined,
+        pending: false,
+        followups: (l.followups ?? [])
+          .filter((t) => !t.pending)
+          .map((t) => ({ ...t, pending: false })),
+      }))
   } catch {
     return []
   }

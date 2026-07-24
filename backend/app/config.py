@@ -13,10 +13,25 @@ TRANSLATE_MODEL = os.getenv("MALAMI_TRANSLATE_MODEL", "translategemma:4b")  # EN
 REQUIRED_MODELS = [TUTOR_MODEL, TRANSLATE_MODEL]
 
 # Generation defaults. Low temp => stable, exam-appropriate answers.
+# num_predict caps output so the model can't ramble (big CPU-latency win); num_thread=0
+# lets Ollama pick (usually all cores). Override per-box via env.
 GEN_OPTIONS = {
     "temperature": float(os.getenv("MALAMI_TEMPERATURE", "0.3")),
     "num_ctx": int(os.getenv("MALAMI_NUM_CTX", "4096")),
+    "num_predict": int(os.getenv("MALAMI_NUM_PREDICT", "640")),
+    "num_thread": int(os.getenv("MALAMI_NUM_THREAD", "0")),
 }
+
+# Keep the model resident in RAM between calls so there's no cold-reload stall mid-demo.
+# -1 = never unload; or a duration like "10m". Passed as the `keep_alive` chat param.
+KEEP_ALIVE = os.getenv("MALAMI_KEEP_ALIVE", "-1")
+try:
+    KEEP_ALIVE = int(KEEP_ALIVE)  # numeric seconds (-1 = forever); else leave as a string like "10m"
+except ValueError:
+    pass
+
+# Fire a tiny generation at startup so the first real request is warm. Disable with =0.
+PREWARM = os.getenv("MALAMI_PREWARM", "1") == "1"
 
 # Request timeout (seconds). CPU vision can be slow, so keep this generous.
 REQUEST_TIMEOUT = float(os.getenv("MALAMI_TIMEOUT", "180"))

@@ -99,9 +99,38 @@ interface Props {
   nextTopic?: string | null
   onPracticeMore?: () => void
   onNextTopic?: () => void
+  onFollowup?: (question: string) => void
 }
 
-export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeMore, onNextTopic }: Props) {
+function FollowupComposer({ onSend }: { onSend: (q: string) => void }) {
+  const [text, setText] = useState('')
+  const submit = () => {
+    const q = text.trim()
+    if (!q) return
+    onSend(q)
+    setText('')
+  }
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && submit()}
+        placeholder="Ci gaba da tambaya kan wannan darasi…"
+        className="flex-1 rounded-full border border-line bg-elev px-3.5 py-2 text-[14px] text-ink outline-none placeholder:text-faint"
+      />
+      <button
+        onClick={submit}
+        disabled={!text.trim()}
+        className="shrink-0 rounded-full bg-brand px-3.5 py-2 text-[13px] font-medium text-[#06231a] disabled:opacity-40"
+      >
+        Aika
+      </button>
+    </div>
+  )
+}
+
+export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeMore, onNextTopic, onFollowup }: Props) {
   const grade: GradeFn | undefined = onGrade && ((q, a, s) => onGrade(q, a, s))
   const showFooter = !lesson.pending && !lesson.error && lesson.intent !== 'translate'
   return (
@@ -256,6 +285,31 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* follow-up thread — the multi-turn continuation of this lesson */}
+      {!lesson.pending && !lesson.error && onFollowup && (
+        <div className="mt-4">
+          {(lesson.followups ?? []).map((t) => (
+            <div key={t.id} className="mb-3">
+              <p className="mb-1 flex items-start gap-2 text-[14px] text-ink">
+                <span className="mt-0.5 shrink-0 text-faint">›</span>
+                <span className="font-medium">{t.question}</span>
+              </p>
+              <div className="pl-4">
+                {t.pending && !t.answer ? (
+                  <Typing />
+                ) : (
+                  <span className={`prose-ha text-[15px] ${t.error ? 'text-err' : 'text-muted'}`}>
+                    {render(t.answer)}
+                    {t.answer && !t.error && <span className="ml-1 align-middle"><SpeakButton text={t.answer} /></span>}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+          <FollowupComposer onSend={onFollowup} />
         </div>
       )}
     </motion.div>

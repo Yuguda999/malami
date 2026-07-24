@@ -26,16 +26,27 @@ Point out: no chat thread on open. Action cards — Tambaya, Hoto, Gwaji, Fassar
 quick example chips. "This is deliberately not another chatbot — every prior Gemma
 hackathon entry we looked at that used an open chat UI blended together for judges."
 
-## 3. Agentic routing + structured lesson (60s)
+## 3. Agentic routing + streamed structured lesson (60s)
 - Click **Gwada misali** → `Solve 2x + 5 = 11` (or type it), leave mode on free-form ask.
-- Narrate while it thinks: "Gemma itself is classifying this as a solvable problem before
-  any tutoring prompt runs — that's the router, not a hardcoded if/else."
-- Expect a **structured lesson card**, not a paragraph: step-by-step Hausa working ending
-  at **`x = 3`**, key terms with `(equation)` kept in English, a worked example, common
+- Narrate while it streams: "Gemma classifies this as a solvable problem — for obvious
+  math it skips the router call entirely for speed — then the lesson **streams in
+  section-by-section**: explanation first, then each step as it's generated, then the
+  answer, terms, and a self-quiz. You're reading the first line while it's still writing
+  the rest."
+- Expect a **structured lesson card** that fills in live, not a paragraph: step-by-step
+  Hausa working ending at **`x = 3`**, key terms with English kept in `()`, common
   mistakes, and a 2-question mini self-quiz at the bottom.
 - Type an answer into the mini-quiz's answer box → **Duba amsata** → instant graded
   feedback (correct/incorrect + a line of Hausa feedback) — this is `/api/grade`, not just
   a reveal-the-answer button.
+
+## 3b. Follow-up in context (20s)
+- Under the lesson card, use the **"Ci gaba da tambaya"** (continue asking) box: type a
+  follow-up like `me ya sa muka cire 5?` (why did we subtract 5?).
+- The answer streams in under the card and **remembers the lesson** — the prior question,
+  steps, and answer are passed to Gemma as context. Shows it's a continuable companion,
+  not a one-shot card. (The main composer still starts a fresh topic — follow-ups stay
+  attached to their lesson.)
 
 ## 4. Mastery bar + "learn next" (20s)
 - Point at the mastery bar and % under the quiz — it updates from the grading loop.
