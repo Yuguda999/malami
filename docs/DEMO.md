@@ -1,0 +1,83 @@
+# malami — Judge Demo Script
+
+Target: ~5 minutes. Prove the pipeline works **end-to-end, offline, in Hausa** — and that
+it's a structured learning companion, not a chatbot.
+
+## Before the demo
+```bash
+bash backend/scripts/pull_models.sh                       # once, with internet
+bash backend/scripts/classroom_mode.sh                     # builds + serves API+PWA on :8000, LAN-bound
+```
+Open `http://localhost:8000` on the presenting laptop. Have a second phone ready on the
+same WiFi to join live during the classroom-mode beat.
+(Standard single-device dev mode still works too: `uvicorn ... --port 8000` +
+`cd frontend && npm run dev`, see `README.md`.)
+
+> Optional dramatic beat: disconnect Wi-Fi/uplink now (keep local WiFi/hotspot on).
+> Everything below still works — that's the whole point.
+
+## 1. The story (20s)
+"A student in Zaria has a physics/math exam. Textbook is in English, school internet is
+down. Her teacher opens malami on the class laptop — no cloud — and the whole class joins
+from their own phones over the laptop's local WiFi."
+
+## 2. Home screen — not a chat box (15s)
+Point out: no chat thread on open. Action cards — Tambaya, Hoto, Gwaji, Fassara — plus
+quick example chips. "This is deliberately not another chatbot — every prior Gemma
+hackathon entry we looked at that used an open chat UI blended together for judges."
+
+## 3. Agentic routing + structured lesson (60s)
+- Click **Gwada misali** → `Solve 2x + 5 = 11` (or type it), leave mode on free-form ask.
+- Narrate while it thinks: "Gemma itself is classifying this as a solvable problem before
+  any tutoring prompt runs — that's the router, not a hardcoded if/else."
+- Expect a **structured lesson card**, not a paragraph: step-by-step Hausa working ending
+  at **`x = 3`**, key terms with `(equation)` kept in English, a worked example, common
+  mistakes, and a 2-question mini self-quiz at the bottom.
+- Type an answer into the mini-quiz's answer box → **Duba amsata** → instant graded
+  feedback (correct/incorrect + a line of Hausa feedback) — this is `/api/grade`, not just
+  a reveal-the-answer button.
+
+## 4. Mastery bar + "learn next" (20s)
+- Point at the mastery bar and % under the quiz — it updates from the grading loop.
+- Click **Koyi na gaba** → jumps straight into the next topic in the (small, curated) topic
+  chain, e.g. Newton's Laws → Momentum — shows the loop keeps going past one question.
+
+## 5. Classroom LAN mode — the "wow" moment (45s)
+- Click **Bude aji** in the header → full-screen QR + LAN URL.
+- On the second phone (same WiFi, no data plan), scan the QR → malami opens in its browser
+  — no app install.
+- Ask a different question from the phone; both devices work off the same laptop, no
+  internet uplink required. "One teacher's laptop is now serving a whole classroom."
+
+## 6. Translation + quiz-on-demand (30s)
+- Fassara tab: `The sun gives us light and heat.`, **Turanci → Hausa** → Boko (Latin)
+  Hausa output, e.g. `Sun ya kai mana haske da zafi.`
+- Gwaji tab: topic `photosynthesis` → 3 Hausa questions, each gradable the same way.
+- Honest note: isolated technical *terms* (e.g. "gravity") translate unreliably on 4B
+  models — use full sentences in the demo.
+
+## 7. Photo → structured Hausa (30s)  ← the multimodal moment
+- Upload a photo of a textbook paragraph or labelled diagram via **Daukar hoto**.
+- Expect Gemma to read the image and explain it in Hausa (slower on CPU — narrate the
+  "yana tunani…" spinner: "this is running entirely on the laptop's CPU").
+
+## 8. Voice — best-effort, said honestly (20s)
+- Tap the mic in the composer, ask a short question in Hausa, let it transcribe.
+- Narrate honestly: "Speech-to-text runs on-device via a WASM Whisper model — deliberately
+  not the browser's built-in speech API, which is actually cloud-based in most browsers
+  and would break our offline story. Hausa is a low-resource language for Whisper too, so
+  we show the transcript for the student to check before sending, rather than auto-firing
+  it." Tap the speaker icon on an answer to hear TTS read it back (note if the device has
+  no Hausa voice installed — it says so on screen rather than mispronouncing silently).
+
+## 9. Impact & honesty (20s)
+- Impact: local-language, structured tutoring that scales to a classroom, not a device;
+  works in low-connectivity settings.
+- Limits: CPU inference is slow; 4B models trade some quality for on-device size; classroom
+  mode is serial on CPU (fine for a handful of phones, not production scale); the "learn
+  next" topic map is a small seed, not a full curriculum. No fine-tuning — pure prompting +
+  structured output + an agentic router.
+
+## Fallback if a model is slow / cold
+Pre-warm before judges arrive by running steps 3–7 once (first call loads the model into
+RAM; first voice use downloads the Whisper weights once, then it's cached).

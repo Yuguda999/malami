@@ -1,0 +1,83 @@
+# malami — Architecture
+
+## Pipeline
+```mermaid
+flowchart LR
+  U[Student<br/>type / photo / voice] --> W[Frontend PWA<br/>React+Vite+Tailwind<br/>:5173 / :4173<br/>or served by backend in classroom mode]
+  U -.->|mic, best-effort| WH[Whisper WASM<br/>on-device, transformers.js]
+  WH -.-> W
+  W -->|HTTP| R
+  subgraph BE [Backend · FastAPI :8000 · backend/app/]
+    R[main.py routes] --> S[services.py] --> P[prompts.py]
+    S --> C[ollama_client.py]
+    S --> RT{route_intent<br/>agentic router}
+    RT -->|solve/explain| L[lesson<br/>structured JSON]
+    RT -->|quiz| Q[quiz]
+    RT -->|translate| TR[translate]
+    RT -.->|bad/no JSON| H[_heuristic_intent<br/>fallback]
+  end
+  S -->|ask/quiz/vision/lesson/route + en→ha| G[gemma3:4b]
+  S -->|ha→en| T[translategemma:4b]
+  C -->|localhost:11434 ONLY| O[(Ollama<br/>on-device)]
+  G --- O
+  T --- O
+  W -.->|speechSynthesis, on-device| SP[Hausa TTS<br/>best-effort]
+```
+Two separate servers by default. Frontend is an installable **PWA**: `vite-plugin-pwa`
+generates a service worker that precaches the app shell, so the UI opens with no internet.
+In **classroom LAN mode** (`scripts/classroom_mode.sh`), the backend itself serves the
+built frontend via `StaticFiles`, so API + PWA share one origin/port — reachable from any
+phone on the same local WiFi. All runtime data flows frontend → backend → local Ollama (or
+stays entirely in-browser for voice) — nothing leaves the device/LAN.
+
+## Request flows
+- **companion (agentic entry point)** — free-form text → `route_intent` asks `gemma3:4b`
+  for strict JSON `{intent, topic, direction}`; on parse failure, `_heuristic_intent`
+  (regex on digits/operators/keywords) decides instead, so a single bad generation never
+  breaks the flow. The chosen intent dispatches to `lesson`/`quiz`/`translate`, and the
+  result is normalized into one shape the frontend renders uniformly.
+- **lesson** — text + kind (`solve`/`explain`) → `LESSON_SYSTEM` → `gemma3:4b` asked for a
+  structured JSON object (explanation, key terms, steps, mistakes, mini-quiz, summary) →
+  `_normalize_lesson` (lenient: same fence/prose-stripping as quiz parsing, always returns
+  the full shape so the UI never special-cases a parse failure).
+- **grade** — question + reference + student's typed answer → `gemma3:4b` → lenient
+  correct/feedback JSON; feeds the client-side mastery tally
+  (`frontend/src/lib/store.ts::recordAttempt`).
+- **translate** — direction resolved (explicit or auto via `detect_lang`) → `translategemma:4b`.
+- **quiz** — topic → `gemma3:4b` asked for strict JSON → `_parse_quiz` (lenient: strips
+  fences/prose, extracts outermost `[...]`, falls back to raw text).
+- **vision** — image bytes → `gemma3:4b` multimodal, one pass (OCR + reasoning + Hausa out).
+- **join_info** — classroom LAN mode: detects the LAN IP via a routing-only UDP "connect"
+  (no packets sent) and generates a join QR locally with the `qrcode` package — no network
+  call either way.
+- **health** — lists local models; drives the OFFLINE ✓ badge. Only touches localhost.
+- **voice (best-effort, entirely client-side)** — mic → recorded audio decoded to 16kHz
+  mono PCM → Whisper (tiny/base, WASM via `@xenova/transformers`) → transcript fills the
+  composer for the student to check/edit. TTS reads lesson text aloud via native
+  `speechSynthesis`; degrades to a default voice (with an on-screen note) if no Hausa voice
+  is installed. Neither path touches the backend or any network — kept isolated from the
+  rest of the pipeline so it can't destabilize the reliable text/photo path.
+
+## Model choices
+| Need | Model | Why |
+|---|---|---|
+| Tutor / quiz / vision | `gemma3:4b` | multimodal (text+image), strong multilingual, 3.3GB — runs on CPU |
+| EN↔HA translation | `translategemma:4b` | fine-tuned for translation; Hausa in its 55 langs; higher fidelity than general model |
+
+Two 4B models ≈ 6.6GB on disk. To limit CPU model-swap thrash, `gemma3:4b` is the default
+resident model; `translategemma:4b` is only invoked on `/api/translate`. The agentic
+router reuses `gemma3:4b` for classification too (no third model) — it's a short prompt/
+short output call, so it's cheap relative to the worker calls that follow it.
+
+## Why not AirLLM
+AirLLM streams model layers from disk to run 70B–405B models on tiny **GPU VRAM**. This
+project is CPU-only with 4B models — no memory problem exists, and on CPU the layer-streaming
+approach is unusably slow. Ollama already delivers offline, air-gapped inference. AirLLM
+would add heavy deps and solve a problem malami doesn't have.
+
+## Offline guarantee
+The only network address in the codebase is `OLLAMA_HOST` (default `localhost:11434`), plus
+the LAN itself in classroom mode (still no WAN/internet). No telemetry, no external APIs.
+Two one-time download exceptions, both done before the demo: `scripts/pull_models.sh`
+(Gemma models) and the Whisper model weights (fetched once by `@xenova/transformers` on
+first voice use, then cached in the browser — same "download once, then offline" shape).

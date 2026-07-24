@@ -1,0 +1,57 @@
+@import 'tailwindcss';
+
+/* malami — ChatGPT-style dark theme tokens */
+@theme {
+  --color-app: #212121; /* main chat area */
+  --color-side: #171717; /* sidebar */
+  --color-elev: #2f2f2f; /* composer / hover */
+  --color-elev2: #303030; /* user bubble */
+  --color-line: #ffffff14;
+  --color-ink: #ececec;
+  --color-muted: #9b9b9b;
+  --color-faint: #6e6e6e;
+  --color-brand: #2fb37a; /* subtle accent */
+  --color-err: #e06b5e;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-app);
+  color: var(--color-ink);
+  font-family: system-ui, 'Segoe UI', Roboto, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* assistant answer: keep line breaks + comfy reading */
+.prose-ha {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  font-size: 16px;
+}
+.prose-ha strong {
+  color: #fff;
+  font-weight: 700;
+}
+
+/* auto-grow textarea */
+.composer-input {
+  field-sizing: content;
+  max-height: 200px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: #ffffff1f;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #ffffff33;
+}

@@ -1,0 +1,15 @@
+# python / backend
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.egg-info/
+.pytest_cache/
+
+# node / frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+frontend/dev-dist/

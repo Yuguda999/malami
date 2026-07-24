@@ -1,0 +1,263 @@
+import { motion } from 'framer-motion'
+import { useState } from 'react'
+import type { Lesson } from '../lib/types'
+import { INTENT_LABEL } from '../lib/types'
+import { Typing } from './Typing'
+import { BookIcon } from './icons'
+import { SpeakButton } from './SpeakButton'
+
+type GradeFn = (question: string, reference: string, studentAnswer: string) => Promise<{ correct: boolean; feedback_ha: string }>
+
+// Tiny inline renderer: **bold** + preserved newlines. No external markdown dep.
+function render(content: string) {
+  return content.split(/(\*\*[^*]+\*\*)/g).map((seg, i) =>
+    seg.startsWith('**') && seg.endsWith('**') ? (
+      <strong key={i}>{seg.slice(2, -2)}</strong>
+    ) : (
+      <span key={i}>{seg}</span>
+    ),
+  )
+}
+
+function Section({ title, speak, children }: { title: string; speak?: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-4">
+      <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-faint">
+        {title}
+        {speak && <SpeakButton text={speak} />}
+      </p>
+      {children}
+    </div>
+  )
+}
+
+function RevealAnswer({ q, a, onGrade }: { q: string; a: string; onGrade?: GradeFn }) {
+  const [open, setOpen] = useState(false)
+  const [answer, setAnswer] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [result, setResult] = useState<{ correct: boolean; feedback_ha: string } | null>(null)
+
+  const submit = async () => {
+    if (!onGrade || !answer.trim() || submitting) return
+    setSubmitting(true)
+    try {
+      setResult(await onGrade(q, a, answer.trim()))
+    } catch {
+      setResult({ correct: false, feedback_ha: 'Ba a iya duba amsar ba — an samu matsala.' })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-line bg-elev px-3 py-2.5">
+      <p className="prose-ha text-[15px]">{render(q)}</p>
+
+      {onGrade && (
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            value={answer}
+            onChange={(e) => setAnswer(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && submit()}
+            placeholder="Rubuta amsarka…"
+            className="flex-1 rounded-lg bg-elev2 px-2.5 py-1.5 text-[13px] text-ink outline-none placeholder:text-faint"
+          />
+          <button
+            onClick={submit}
+            disabled={!answer.trim() || submitting}
+            className="shrink-0 rounded-lg bg-brand px-2.5 py-1.5 text-[12px] font-medium text-[#06231a] disabled:opacity-40"
+          >
+            {submitting ? '…' : 'Duba amsata'}
+          </button>
+        </div>
+      )}
+
+      {result && (
+        <p className={`mt-1.5 text-[13px] ${result.correct ? 'text-brand' : 'text-err'}`}>
+          {result.correct ? '✓ ' : '✗ '}
+          {result.feedback_ha}
+        </p>
+      )}
+
+      {a && (
+        <button
+          onClick={() => setOpen((v) => !v)}
+          className="mt-1.5 text-[12px] font-medium text-faint hover:underline"
+        >
+          {open ? 'Boye amsa' : 'Nuna amsa'}
+        </button>
+      )}
+      {open && <p className="prose-ha mt-1.5 text-[14px] text-muted">{render(a)}</p>}
+    </div>
+  )
+}
+
+interface Props {
+  lesson: Lesson
+  onGrade?: GradeFn
+  masteryPct?: number | null
+  nextTopic?: string | null
+  onPracticeMore?: () => void
+  onNextTopic?: () => void
+}
+
+export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeMore, onNextTopic }: Props) {
+  const grade: GradeFn | undefined = onGrade && ((q, a, s) => onGrade(q, a, s))
+  const showFooter = !lesson.pending && !lesson.error && lesson.intent !== 'translate'
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+      className="mx-auto w-full max-w-3xl"
+    >
+      {/* the question, always shown */}
+      <div className="mb-4 flex items-start gap-3">
+        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-elev2">
+          <BookIcon size={16} className="text-muted" />
+        </div>
+        <div className="min-w-0 flex-1">
+          {lesson.image && (
+            <img src={lesson.image} alt="hoto" className="mb-2 max-h-64 rounded-2xl object-contain" />
+          )}
+          <p className="whitespace-pre-wrap text-[15px] text-ink">{lesson.input}</p>
+          {!lesson.pending && (
+            <span className="mt-1 inline-block rounded-full bg-elev px-2.5 py-0.5 text-[11px] text-faint">
+              {INTENT_LABEL[lesson.intent]}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {lesson.pending ? (
+        <div className="pl-11">
+          <Typing />
+        </div>
+      ) : lesson.error ? (
+        <p className="pl-11 text-[14px] text-err">Kuskure: {lesson.errorMsg}</p>
+      ) : (
+        <div className="rounded-2xl border border-line bg-elev/40 p-4">
+          {lesson.intent === 'translate' && lesson.translation && (
+            <Section title="Fassara" speak={lesson.translation.translation}>
+              <p className="prose-ha text-[16px]">{render(lesson.translation.translation)}</p>
+              <p className="mt-2 text-[12px] text-faint">
+                {lesson.translation.src} → {lesson.translation.tgt} · {lesson.translation.model}
+              </p>
+            </Section>
+          )}
+
+          {lesson.intent === 'quiz' && lesson.quizItems && (
+            <Section title="Tambayoyin gwaji">
+              <div className="flex flex-col gap-2">
+                {lesson.quizItems.map((q, i) => (
+                  <RevealAnswer key={i} q={`${i + 1}. ${q.q_ha}`} a={q.answer_ha} onGrade={grade} />
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {lesson.card && (
+            <>
+              <Section title="Bayani mai sauki" speak={lesson.card.simple_explanation_ha}>
+                <p className="prose-ha text-[16px]">{render(lesson.card.simple_explanation_ha)}</p>
+              </Section>
+
+              {lesson.card.steps.length > 0 && (
+                <Section title="Mataki-mataki">
+                  <ol className="list-decimal space-y-1 pl-5 text-[15px]">
+                    {lesson.card.steps.map((s, i) => (
+                      <li key={i} className="prose-ha">{render(s)}</li>
+                    ))}
+                  </ol>
+                </Section>
+              )}
+
+              {lesson.card.final_answer_ha && (
+                <Section title="Amsar karshe">
+                  <p className="text-[16px] font-semibold text-brand">{lesson.card.final_answer_ha}</p>
+                </Section>
+              )}
+
+              {lesson.card.key_terms.length > 0 && (
+                <Section title="Muhimman kalmomi">
+                  <div className="flex flex-col gap-1.5">
+                    {lesson.card.key_terms.map((t, i) => (
+                      <p key={i} className="text-[14px]">
+                        <strong className="text-ink">{t.term_en}</strong>
+                        <span className="text-faint"> ({t.term_ha}) </span>
+                        <span className="text-muted">— {t.meaning_ha}</span>
+                      </p>
+                    ))}
+                  </div>
+                </Section>
+              )}
+
+              {lesson.card.example_ha && (
+                <Section title="Misali">
+                  <p className="prose-ha text-[15px] text-muted">{render(lesson.card.example_ha)}</p>
+                </Section>
+              )}
+
+              {lesson.card.common_mistakes_ha.length > 0 && (
+                <Section title="Kuskuren gama gari">
+                  <ul className="list-disc space-y-1 pl-5 text-[14px] text-muted">
+                    {lesson.card.common_mistakes_ha.map((m, i) => (
+                      <li key={i}>{m}</li>
+                    ))}
+                  </ul>
+                </Section>
+              )}
+
+              {lesson.card.mini_quiz.length > 0 && (
+                <Section title="Gwada kanka">
+                  <div className="flex flex-col gap-2">
+                    {lesson.card.mini_quiz.map((q, i) => (
+                      <RevealAnswer key={i} q={q.q_ha} a={q.answer_ha} onGrade={grade} />
+                    ))}
+                  </div>
+                </Section>
+              )}
+
+              {lesson.card.summary_ha && (
+                <p className="mt-2 text-[13px] italic text-faint">{lesson.card.summary_ha}</p>
+              )}
+            </>
+          )}
+
+          {showFooter && (masteryPct != null || nextTopic || onPracticeMore) && (
+            <div className="mt-4 border-t border-line pt-3">
+              {masteryPct != null && (
+                <>
+                  <p className="mb-1 text-[12px] text-faint">
+                    Ka kammala kimanin <strong className="text-ink">{masteryPct}%</strong> na batun "{lesson.topic}"
+                  </p>
+                  <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-elev">
+                    <div className="h-full rounded-full bg-brand" style={{ width: `${masteryPct}%` }} />
+                  </div>
+                </>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {onPracticeMore && (
+                  <button
+                    onClick={onPracticeMore}
+                    className="rounded-full border border-line px-3 py-1.5 text-[12px] text-ink hover:bg-white/5"
+                  >
+                    Gwada karin tambayoyi 5
+                  </button>
+                )}
+                {nextTopic && onNextTopic && (
+                  <button
+                    onClick={onNextTopic}
+                    className="rounded-full bg-brand px-3 py-1.5 text-[12px] font-medium text-[#06231a]"
+                  >
+                    Koyi na gaba: {nextTopic}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </motion.div>
+  )
+}

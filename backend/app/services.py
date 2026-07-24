@@ -1,0 +1,282 @@
+"""Orchestration layer: turns a request into the right model call(s).
+Kept free of FastAPI so it is unit-testable by mocking `ollama_client`."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import re
+import socket
+
+from . import config, prompts
+from . import ollama_client as oc
+
+# ---- language detection ------------------------------------------------------
+
+# Cheap heuristic, no model round-trip. Common Hausa function words / hooked letters.
+_HAUSA_HINTS = re.compile(
+    r"\b(na|da|ba|ka|ki|shi|ita|mu|su|yana|tana|suna|wannan|yaya|menene|nawa|kana|cikin|ne|ce)\b"
+    r"|[ɓɗƙƴ]",
+    re.IGNORECASE,
+)
+
+
+def detect_lang(text: str) -> str:
+    """Return 'ha' if the text looks Hausa, else 'en'. Good enough to pick a direction."""
+    return "ha" if _HAUSA_HINTS.search(text or "") else "en"
+
+
+# ---- ask (tutor) -------------------------------------------------------------
+
+async def ask(text: str, mode: str = "explain") -> str:
+    """Question in EN or HA -> step-by-step / plain Hausa explanation (code-switched)."""
+    user = prompts.tutor_user_prompt(text, mode)
+    return await oc.chat(config.TUTOR_MODEL, prompts.HAUSA_TUTOR_SYSTEM, user)
+
+
+# ---- translate ---------------------------------------------------------------
+
+def _resolve_direction(text: str, direction: str) -> tuple[str, str]:
+    if direction == "en2ha":
+        return "en", "ha"
+    if direction == "ha2en":
+        return "ha", "en"
+    # auto: detect source, translate to the other language.
+    src = detect_lang(text)
+    return src, ("en" if src == "ha" else "ha")
+
+
+async def translate(text: str, direction: str = "auto") -> dict:
+    src, tgt = _resolve_direction(text, direction)
+    prompt = prompts.translate_prompt(text, src, tgt)
+    # ha->en: dedicated TranslateGemma (clean). en->ha: Gemma tutor (reliable Boko/Latin).
+    model = config.TRANSLATE_MODEL if tgt == "en" else config.TUTOR_MODEL
+    out = await oc.chat(model, None, prompt)
+    return {"translation": out, "src": src, "tgt": tgt, "model": model}
+
+
+# ---- quiz --------------------------------------------------------------------
+
+_JSON_ARRAY = re.compile(r"\[.*\]", re.DOTALL)
+_JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def _repair_curly_quote_close(candidate: str) -> str:
+    """Gemma occasionally closes a JSON string with a typographic right-double-quote (”)
+    instead of a straight one — invisible to a human reading it, but it leaves the JSON
+    string unterminated and fails json.loads. Only rewrite a ” that sits immediately
+    before a JSON value-terminator (, } ]) — i.e. one clearly standing in for a closing
+    `"` — never a ” in the middle of a sentence, which is legitimate content."""
+    return re.sub(r"”(\s*[,}\]])", r'"\1', candidate)
+
+
+def _extract_json(raw: str, kind: str = "object"):
+    """Lenient JSON extraction: models wrap JSON in prose/fences. `kind` picks whether
+    we hunt for the outermost [...] or {...} block. Returns None on failure (caller decides
+    the fallback) rather than raising, so a single bad generation never 500s the demo."""
+    candidate = raw.strip()
+    if candidate.startswith("```"):
+        candidate = candidate.strip("`")
+        candidate = re.sub(r"^json\s*", "", candidate, flags=re.IGNORECASE).strip()
+    pattern = _JSON_ARRAY if kind == "array" else _JSON_OBJECT
+    m = pattern.search(candidate)
+    if m:
+        candidate = m.group(0)
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError:
+        pass
+    try:
+        return json.loads(_repair_curly_quote_close(candidate))
+    except json.JSONDecodeError:
+        return None
+
+
+def _parse_quiz(raw: str) -> list[dict]:
+    """Parse model output into [{q_ha, answer_ha}]. Lenient: models wrap JSON in prose/fences."""
+    data = _extract_json(raw, kind="array")
+    out = []
+    for item in data if isinstance(data, list) else []:
+        if isinstance(item, dict):
+            out.append({
+                "q_ha": str(item.get("q_ha", "")).strip(),
+                "answer_ha": str(item.get("answer_ha", "")).strip(),
+            })
+    return out or [{"q_ha": raw.strip(), "answer_ha": ""}]
+
+
+async def quiz(topic: str, n: int = 3, level: str = "secondary") -> list[dict]:
+    user = prompts.quiz_user_prompt(topic, n, level)
+    raw = await oc.chat(config.TUTOR_MODEL, prompts.QUIZ_SYSTEM, user)
+    return _parse_quiz(raw)
+
+
+# ---- router (agentic intent classification) -----------------------------------
+
+_MATH_HINT = re.compile(r"[=+\-*/^]|\d")
+_QUIZ_HINT = re.compile(r"\b(gwaji|quiz|practice|tambayoyi)\b", re.IGNORECASE)
+_TRANSLATE_HINT = re.compile(r"\b(fassara|translate|translation)\b", re.IGNORECASE)
+
+
+def _heuristic_intent(text: str) -> dict:
+    """Deterministic fallback when the router model's JSON doesn't parse. This is the
+    reliability net for a live demo — a glitchy generation should never break the flow."""
+    if _QUIZ_HINT.search(text):
+        intent = "quiz"
+    elif _TRANSLATE_HINT.search(text):
+        intent = "translate"
+    elif _MATH_HINT.search(text):
+        intent = "solve"
+    else:
+        intent = "explain"
+    direction = None
+    if intent == "translate":
+        src = detect_lang(text)
+        direction = "ha2en" if src == "ha" else "en2ha"
+    return {"intent": intent, "topic": text.strip()[:80], "direction": direction}
+
+
+async def route_intent(text: str) -> dict:
+    """Gemma decides the pipeline (solve/explain/quiz/translate); falls back to a
+    heuristic if the router's output isn't valid JSON."""
+    user = prompts.router_user_prompt(text)
+    raw = await oc.chat(config.TUTOR_MODEL, prompts.ROUTER_SYSTEM, user)
+    data = _extract_json(raw, kind="object")
+    if not isinstance(data, dict) or "intent" not in data:
+        return _heuristic_intent(text)
+    intent = data.get("intent")
+    if intent not in ("solve", "explain", "quiz", "translate"):
+        return _heuristic_intent(text)
+    return {
+        "intent": intent,
+        "topic": str(data.get("topic") or text.strip()[:80]),
+        "direction": data.get("direction") or None,
+    }
+
+
+# ---- lesson (structured, non-chat output) --------------------------------------
+
+_LESSON_FIELDS = (
+    "simple_explanation_ha", "key_terms", "example_ha", "steps",
+    "final_answer_ha", "common_mistakes_ha", "mini_quiz", "summary_ha",
+)
+
+
+def _normalize_lesson(data: dict | None, raw: str) -> dict:
+    if not isinstance(data, dict):
+        # Fallback: still return the lesson shape so the UI never has to special-case
+        # a parse failure — just one populated field.
+        return {
+            "simple_explanation_ha": raw.strip(), "key_terms": [], "example_ha": "",
+            "steps": [], "final_answer_ha": "", "common_mistakes_ha": [],
+            "mini_quiz": [], "summary_ha": "",
+        }
+    out: dict = {}
+    for f in _LESSON_FIELDS:
+        v = data.get(f)
+        if f in ("key_terms", "steps", "common_mistakes_ha", "mini_quiz"):
+            out[f] = v if isinstance(v, list) else []
+        else:
+            out[f] = str(v).strip() if v is not None else ""
+    return out
+
+
+async def lesson(text: str, kind: str = "explain") -> dict:
+    """text + kind ('solve'|'explain') -> structured LessonCard dict."""
+    user = prompts.lesson_user_prompt(text, kind)
+    raw = await oc.chat(config.TUTOR_MODEL, prompts.LESSON_SYSTEM, user)
+    return _normalize_lesson(_extract_json(raw, kind="object"), raw)
+
+
+# ---- grade ----------------------------------------------------------------------
+
+async def grade(question: str, reference: str, student_answer: str) -> dict:
+    user = prompts.grade_user_prompt(question, reference, student_answer)
+    raw = await oc.chat(config.TUTOR_MODEL, prompts.GRADE_SYSTEM, user)
+    data = _extract_json(raw, kind="object")
+    if isinstance(data, dict) and "correct" in data:
+        return {
+            "correct": bool(data.get("correct")),
+            "feedback_ha": str(data.get("feedback_ha", "")).strip(),
+        }
+    # Fallback: can't confirm correctness, surface the raw text as feedback rather than fail.
+    return {"correct": False, "feedback_ha": raw.strip()}
+
+
+# ---- companion (top-level orchestrator) -----------------------------------------
+
+async def companion(text: str) -> dict:
+    """Single entry point: route intent, dispatch to the right worker, normalize the
+    result into one common shape the frontend renders uniformly regardless of intent."""
+    route = await route_intent(text)
+    intent = route["intent"]
+    if intent == "quiz":
+        questions = await quiz(route["topic"], 3)
+        return {"intent": intent, "topic": route["topic"], "quiz": questions}
+    if intent == "translate":
+        result = await translate(text, route.get("direction") or "auto")
+        return {"intent": intent, "topic": route["topic"], "translate": result}
+    kind = "solve" if intent == "solve" else "explain"
+    card = await lesson(text, kind)
+    return {"intent": intent, "topic": route["topic"], "lesson": card}
+
+
+# ---- vision ------------------------------------------------------------------
+
+async def vision(image: bytes, prompt: str | None = None) -> str:
+    """Image (textbook photo / diagram) -> Hausa explanation, one multimodal pass."""
+    user = (prompt or "").strip() or prompts.VISION_DEFAULT_PROMPT
+    return await oc.chat(config.TUTOR_MODEL, prompts.VISION_SYSTEM, user, images=[image])
+
+
+# ---- health ------------------------------------------------------------------
+
+def _lan_ip() -> str:
+    """Best-effort LAN IP for the classroom join URL. Uses a UDP "connect" (no packets
+    sent — just asks the OS which local interface would route to that address), which
+    works purely on the LAN even with zero internet uplink. Falls back to localhost."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+        finally:
+            s.close()
+    except OSError:
+        return "127.0.0.1"
+
+
+def join_info(port: int = 8000) -> dict:
+    """Classroom LAN mode: the join URL + a QR code (generated fully offline via the
+    `qrcode` package — no network call) so students scan-to-join with their own phones."""
+    import qrcode  # local import: only needed in classroom mode, keeps default import light
+
+    url = f"http://{_lan_ip()}:{port}"
+    img = qrcode.make(url)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    qr_png_base64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return {"lan_url": url, "qr_png_base64": qr_png_base64}
+
+
+async def health() -> dict:
+    """Report Ollama status + which required models are present. Localhost only => 'offline'."""
+    try:
+        installed = await oc.list_models()
+        ready = [m for m in config.REQUIRED_MODELS if m in installed]
+        return {
+            "ollama_up": True,
+            "models_ready": ready,
+            "models_required": config.REQUIRED_MODELS,
+            "all_ready": len(ready) == len(config.REQUIRED_MODELS),
+            "offline": True,
+        }
+    except Exception as e:  # noqa: BLE001 - surface any connection failure to the UI
+        return {
+            "ollama_up": False,
+            "models_ready": [],
+            "models_required": config.REQUIRED_MODELS,
+            "all_ready": False,
+            "offline": True,
+            "error": str(e),
+        }
