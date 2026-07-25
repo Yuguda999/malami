@@ -14,9 +14,9 @@ interface Props {
 }
 
 const PLACEHOLDER: Record<Mode, string> = {
-  ask: 'Yi tambaya… (Turanci ko Hausa)',
-  quiz: 'Batun gwaji… (misali: photosynthesis)',
-  translate: 'Rubutu don fassara…',
+  ask: 'Ask a question… (English or Hausa)',
+  quiz: 'Quiz topic… (e.g. photosynthesis)',
+  translate: 'Text to translate…',
 }
 
 export function Composer({ disabled, mode, setMode, onSend }: Props) {
@@ -81,7 +81,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
           <button
             onClick={() => setMenu((v) => !v)}
             className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-white/10 hover:text-ink"
-            aria-label="Kara"
+            aria-label="Add"
           >
             <PlusIcon size={22} />
           </button>
@@ -96,7 +96,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
               >
                 <MenuItem
                   icon={<CameraIcon size={18} />}
-                  label="Daukar hoto"
+                  label="Take a photo"
                   onClick={() => {
                     fileRef.current?.click()
                     setMenu(false)
@@ -104,7 +104,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
                 />
                 <MenuItem
                   icon={<QuizIcon size={18} />}
-                  label="Kirkiro gwaji"
+                  label="Create a quiz"
                   onClick={() => {
                     setMode('quiz')
                     setMenu(false)
@@ -112,7 +112,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
                 />
                 <MenuItem
                   icon={<TranslateIcon size={18} />}
-                  label="Fassara"
+                  label="Translate"
                   onClick={() => {
                     setMode('translate')
                     setMenu(false)
@@ -142,7 +142,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
               submit()
             }
           }}
-          placeholder={image ? 'Umarni kan hoto (na zabi)…' : PLACEHOLDER[mode]}
+          placeholder={image ? 'Instructions for the photo (optional)…' : PLACEHOLDER[mode]}
           className="composer-input flex-1 resize-none bg-transparent py-1.5 text-[15px] text-ink outline-none placeholder:text-faint"
         />
 
@@ -152,7 +152,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
           whileTap={{ scale: 0.9 }}
           onClick={submit}
           disabled={!canSend}
-          aria-label="Aika"
+          aria-label="Send"
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${
             canSend ? 'bg-white text-black' : 'bg-white/20 text-white/40'
           }`}
@@ -161,7 +161,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
         </motion.button>
       </div>
       <p className="mt-2 text-center text-[11px] text-faint">
-        Yana gudana a na'ura · babu intanet
+        Runs on this device · no internet
       </p>
     </div>
   )

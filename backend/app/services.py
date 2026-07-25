@@ -2,6 +2,7 @@
 Kept free of FastAPI so it is unit-testable by mocking `ollama_client`."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -29,9 +30,10 @@ def detect_lang(text: str) -> str:
 # ---- ask (tutor) -------------------------------------------------------------
 
 async def ask(text: str, mode: str = "explain") -> str:
-    """Question in EN or HA -> step-by-step / plain Hausa explanation (code-switched)."""
+    """Question in EN or HA -> step-by-step / plain English explanation, code-switching
+    into Hausa only for short clarifying asides (see prompts.CODESWITCH_RULES)."""
     user = prompts.tutor_user_prompt(text, mode)
-    return await oc.chat(config.TUTOR_MODEL, prompts.HAUSA_TUTOR_SYSTEM, user)
+    return await oc.chat(config.TUTOR_MODEL, prompts.TUTOR_SYSTEM, user)
 
 
 # ---- translate ---------------------------------------------------------------
@@ -55,6 +57,65 @@ async def translate(text: str, direction: str = "auto") -> dict:
     return {"translation": out, "src": src, "tgt": tgt, "model": model}
 
 
+# ---- Hausa gloss ---------------------------------------------------------------
+# One short English sentence -> the Hausa shown beside it in the UI. Topic-independent.
+# The checks below are FORMAT-only (preamble? wrong script? lecture?) — gemma3:4b's Hausa
+# is unreliable and they cannot tell correct Hausa from confident nonsense.
+
+# The model likes to answer a translation request with a lecture about the translation.
+_GLOSS_PREAMBLE = re.compile(
+    r"^(okay|sure|here'?s|here is|certainly|below is|translation)\b|"
+    r"\b(english:|breakdown|explanation|note:)\b|\*\*",
+    re.IGNORECASE,
+)
+_ARABIC = re.compile(r"[؀-ۿ]")  # Ajami/Arabic — Nigerian schools use Boko (Latin)
+# One sentence is the whole design. Anything longer means it started explaining itself.
+_GLOSS_MAX_CHARS = 220
+
+
+def _clean_gloss(raw: str) -> str:
+    """First non-empty line, minus any 'Hausa:' label the model re-emitted."""
+    for line in (raw or "").strip().splitlines():
+        line = line.strip().strip("*").strip()
+        line = re.sub(r"^hausa\s*:\s*", "", line, flags=re.IGNORECASE).strip().strip('"')
+        if line:
+            return line
+    return ""
+
+
+def _gloss_is_safe(gloss: str, source_en: str) -> bool:
+    """Format-only sanity checks. Deliberately NOT a vocabulary filter: whitelisting words
+    would silently cap the app at whatever topics someone thought to enumerate."""
+    if not gloss or len(gloss) > _GLOSS_MAX_CHARS:
+        return False
+    if _GLOSS_PREAMBLE.search(gloss) or _ARABIC.search(gloss):
+        return False
+    # A "translation" that is just the English back is not a gloss.
+    return gloss.strip().lower() != source_en.strip().lower()
+
+
+def _gloss_source(text: str) -> str:
+    """The single short English sentence to gloss — the core idea, not a whole paragraph.
+    Long inputs measurably degraded output, so gloss the first sentence or nothing."""
+    first = re.split(r"(?<=[.!?])\s+", (text or "").strip(), maxsplit=1)[0].strip()
+    return first if 0 < len(first) <= 160 else ""
+
+
+async def hausa_gloss(text: str) -> str:
+    """English sentence -> Hausa, or "" if the model returned something malformed."""
+    text = _gloss_source(text)
+    if not text:
+        return ""
+    try:
+        raw = await oc.chat(
+            config.TUTOR_MODEL, None, prompts.hausa_gloss_prompt(text), options={"temperature": 0.0}
+        )
+    except Exception:  # noqa: BLE001 — a gloss is an enhancement, never a failure mode
+        return ""
+    gloss = _clean_gloss(raw)
+    return gloss if _gloss_is_safe(gloss, text) else ""
+
+
 # ---- quiz --------------------------------------------------------------------
 
 _JSON_ARRAY = re.compile(r"\[.*\]", re.DOTALL)
@@ -62,11 +123,9 @@ _JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 
 
 def _repair_curly_quote_close(candidate: str) -> str:
-    """Gemma occasionally closes a JSON string with a typographic right-double-quote (”)
-    instead of a straight one — invisible to a human reading it, but it leaves the JSON
-    string unterminated and fails json.loads. Only rewrite a ” that sits immediately
-    before a JSON value-terminator (, } ]) — i.e. one clearly standing in for a closing
-    `"` — never a ” in the middle of a sentence, which is legitimate content."""
+    """Gemma sometimes closes a JSON string with a typographic ” instead of a straight ",
+    leaving it unterminated and failing json.loads. Only rewrite a ” right before a value
+    terminator (, } ]) — one clearly standing in for a closing quote, not mid-sentence content."""
     return re.sub(r"”(\s*[,}\]])", r'"\1', candidate)
 
 
@@ -164,44 +223,70 @@ async def route_intent(text: str) -> dict:
 
 
 async def route_intent_fast(text: str) -> dict:
-    """Speed-first routing: skip the model call when the intent is obvious (math/quiz/
-    translate hints), only invoke Gemma's router for genuinely ambiguous concept text.
-    Keeps the agentic routing where it adds value, cuts a whole round-trip where it doesn't."""
+    """Skip the model call when the intent is obvious (math/quiz/translate hints); only
+    invoke Gemma's router for ambiguous concept text — cuts a round-trip where it adds nothing."""
     return _confident_intent(text) or await route_intent(text)
 
 
 # ---- lesson (structured, non-chat output) --------------------------------------
 
+# The `*_gloss_ha` fields carry the REQUIRED Hausa gloss of the English field they follow;
+# everything else is English (the `_ha` suffix elsewhere is a legacy name — see prompts.py).
+_LESSON_LIST_FIELDS = ("key_terms", "steps", "common_mistakes_ha", "mini_quiz")
 _LESSON_FIELDS = (
-    "simple_explanation_ha", "key_terms", "example_ha", "steps",
-    "final_answer_ha", "common_mistakes_ha", "mini_quiz", "summary_ha", "next_topic_ha",
+    "simple_explanation_ha", "explanation_gloss_ha", "key_terms", "example_ha",
+    "example_gloss_ha", "steps", "final_answer_ha", "common_mistakes_ha", "mini_quiz",
+    "summary_ha", "summary_gloss_ha", "next_topic_ha",
 )
+
+
+def _empty_lesson(explanation: str = "") -> dict:
+    """The full lesson shape with nothing filled in — so the UI never special-cases a
+    parse failure, and adding a field can't leave a key missing."""
+    return {
+        f: ([] if f in _LESSON_LIST_FIELDS else "") for f in _LESSON_FIELDS
+    } | {"simple_explanation_ha": explanation}
 
 
 def _normalize_lesson(data: dict | None, raw: str) -> dict:
     if not isinstance(data, dict):
-        # Fallback: still return the lesson shape so the UI never has to special-case
-        # a parse failure — just one populated field.
-        return {
-            "simple_explanation_ha": raw.strip(), "key_terms": [], "example_ha": "",
-            "steps": [], "final_answer_ha": "", "common_mistakes_ha": [],
-            "mini_quiz": [], "summary_ha": "", "next_topic_ha": "",
-        }
+        return _empty_lesson(raw.strip())
     out: dict = {}
     for f in _LESSON_FIELDS:
         v = data.get(f)
-        if f in ("key_terms", "steps", "common_mistakes_ha", "mini_quiz"):
+        if f in _LESSON_LIST_FIELDS:
             out[f] = v if isinstance(v, list) else []
         else:
             out[f] = str(v).strip() if v is not None else ""
     return out
 
 
+# English lesson field -> the gloss field that holds its Hausa.
+_GLOSS_PAIRS = (
+    ("simple_explanation_ha", "explanation_gloss_ha"),
+    ("example_ha", "example_gloss_ha"),
+    ("summary_ha", "summary_gloss_ha"),
+)
+
+
+async def _fill_glosses(card: dict) -> dict:
+    """Add the Hausa gloss for each conceptual field, in parallel. Any that can't be
+    produced safely stay "" and the UI simply shows English."""
+    src = [(gloss_key, card.get(en_key, "")) for en_key, gloss_key in _GLOSS_PAIRS]
+    todo = [(k, t) for k, t in src if t]
+    if not todo:
+        return card
+    results = await asyncio.gather(*(hausa_gloss(t) for _, t in todo))
+    for (key, _), ha in zip(todo, results):
+        card[key] = ha
+    return card
+
+
 async def lesson(text: str, kind: str = "explain") -> dict:
-    """text + kind ('solve'|'explain') -> structured LessonCard dict."""
+    """text + kind ('solve'|'explain') -> structured LessonCard dict, Hausa glosses filled."""
     user = prompts.lesson_user_prompt(text, kind)
     raw = await oc.chat(config.TUTOR_MODEL, prompts.LESSON_SYSTEM, user)
-    return _normalize_lesson(_extract_json(raw, kind="object"), raw)
+    return await _fill_glosses(_normalize_lesson(_extract_json(raw, kind="object"), raw))
 
 
 # ---- grade ----------------------------------------------------------------------
@@ -240,7 +325,7 @@ async def companion(text: str) -> dict:
 # ---- vision ------------------------------------------------------------------
 
 async def vision(image: bytes, prompt: str | None = None) -> str:
-    """Image (textbook photo / diagram) -> Hausa explanation, one multimodal pass."""
+    """Image (textbook photo / diagram) -> English explanation with Hausa asides, one pass."""
     user = (prompt or "").strip() or prompts.VISION_DEFAULT_PROMPT
     return await oc.chat(config.TUTOR_MODEL, prompts.VISION_SYSTEM, user, images=[image])
 
@@ -292,13 +377,10 @@ def _valid_json_line(line: str) -> dict | None:
 
 
 async def _stream_json_objects(model: str, system: str, user: str):
-    """Harvest complete top-level JSON objects from the model's token stream as each one
-    closes, and yield it immediately — so sections render progressively.
-
-    We do NOT rely on the model emitting one-object-per-line NDJSON: 4B models routinely
-    ignore that and emit a pretty-printed JSON *array* inside a ```json fence instead. A
-    brace-matching scanner (string/escape aware) picks each balanced `{...}` object out of
-    the growing buffer regardless of array wrapping, fences, or pretty-printing."""
+    """Yield each complete top-level JSON object from the model's token stream as it closes,
+    so sections render progressively. Can't rely on one-object-per-line NDJSON: 4B models
+    often emit a pretty-printed array inside a ```json fence instead, so a string/escape-aware
+    brace-matching scanner extracts each balanced {...} regardless of wrapping or fences."""
     buf = ""
     scanned = 0        # index up to which buf has been scanned
     depth = 0          # brace nesting depth
@@ -358,9 +440,23 @@ async def companion_stream(text: str):
     else:
         kind = "solve" if intent == "solve" else "explain"
         user = prompts.lesson_stream_user_prompt(text, kind)
+        # Collect each conceptual section's English as it streams, gloss all at the end:
+        # glossing mid-stream would stall reading the model's output.
+        glossable: dict[str, str] = {}
         async for obj in _stream_json_objects(config.TUTOR_MODEL, prompts.LESSON_STREAM_SYSTEM, user):
-            if obj.get("section"):  # ignore any stray non-section object the model emits
-                yield obj
+            section = obj.get("section")
+            if not section:  # ignore any stray non-section object the model emits
+                continue
+            yield obj
+            if section in ("explanation", "example", "summary"):
+                piece = str(obj.get("text") or "").strip()
+                if piece:
+                    glossable[section] = f"{glossable.get(section, '')} {piece}".strip()
+        for section, ha in zip(
+            glossable, await asyncio.gather(*(hausa_gloss(t) for t in glossable.values()))
+        ):
+            if ha:
+                yield {"section": "gloss", "for": section, "text": ha}
 
     yield {"section": "done"}
 
@@ -379,8 +475,8 @@ def tts_available() -> bool:
     return tts.available()
 
 
-def synthesize_tts(text: str, speaker: str | None = None) -> bytes:
-    return tts.synthesize(text, speaker)
+def synthesize_tts(text: str, speaker: str | None = None, lang: str | None = None) -> bytes:
+    return tts.synthesize(text, speaker, lang)
 
 
 async def prewarm() -> None:

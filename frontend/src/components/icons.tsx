@@ -76,6 +76,13 @@ export const MenuIcon = (p: IconProps) => (
   </Svg>
 )
 
+// Collapse sidebar (chevrons-left «)
+export const CollapseIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />
+  </Svg>
+)
+
 export const PlusIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 5v14M5 12h14" />

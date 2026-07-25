@@ -14,24 +14,28 @@ import {
 
 const EMPTY_CARD: LessonCardData = {
   simple_explanation_ha: '',
+  explanation_gloss_ha: '',
   key_terms: [],
   example_ha: '',
+  example_gloss_ha: '',
   steps: [],
   final_answer_ha: '',
   common_mistakes_ha: [],
   mini_quiz: [],
   summary_ha: '',
+  summary_gloss_ha: '',
   next_topic_ha: '',
 }
 
-// Fold one streamed NDJSON section into the growing lesson, immutably. The card fills in
-// section-by-section as lines arrive, so the UI renders progressively.
+// Join stream sections the model split across lines, without a leading space.
+const append = (prev: string | undefined, next: string) => (prev ? `${prev} ${next}` : next)
+
+// Fold one streamed NDJSON section into the growing lesson, immutably.
 function applySection(l: Lesson, s: StreamSection): Lesson {
   const card = l.card ?? EMPTY_CARD
   switch (s.section) {
     case 'intent':
-      // Keep the spinner up until the first *content* section lands — the intent marker
-      // alone would otherwise flash an empty card.
+      // Keep the spinner up until the first content section lands, or it flashes an empty card.
       return {
         ...l,
         intent: s.intent,
@@ -42,8 +46,16 @@ function applySection(l: Lesson, s: StreamSection): Lesson {
       return {
         ...l,
         pending: false,
-        card: { ...card, simple_explanation_ha: card.simple_explanation_ha ? `${card.simple_explanation_ha} ${s.text}` : s.text },
+        card: { ...card, simple_explanation_ha: append(card.simple_explanation_ha, s.text) },
       }
+    case 'example':
+      return { ...l, card: { ...card, example_ha: append(card.example_ha, s.text) } }
+    case 'gloss': {
+      const key = (
+        { explanation: 'explanation_gloss_ha', example: 'example_gloss_ha', summary: 'summary_gloss_ha' } as const
+      )[s.for]
+      return { ...l, card: { ...card, [key]: s.text } }
+    }
     case 'step':
       return { ...l, card: { ...card, steps: [...card.steps, s.text] } }
     case 'answer':
@@ -71,15 +83,15 @@ function applySection(l: Lesson, s: StreamSection): Lesson {
   }
 }
 
-// Compact context string sent with a follow-up so Gemma remembers the lesson + prior turns.
+// Compact context sent with a follow-up so the model remembers the lesson + prior turns.
 function buildContext(l: Lesson): string {
-  const parts: string[] = [`Batu: ${l.topic}`]
-  if (l.card?.simple_explanation_ha) parts.push(`Bayani: ${l.card.simple_explanation_ha}`)
-  if (l.card?.final_answer_ha) parts.push(`Amsar karshe: ${l.card.final_answer_ha}`)
-  if (l.translation) parts.push(`Fassara: ${l.translation.translation}`)
+  const parts: string[] = [`Topic: ${l.topic}`]
+  if (l.card?.simple_explanation_ha) parts.push(`Explanation: ${l.card.simple_explanation_ha}`)
+  if (l.card?.final_answer_ha) parts.push(`Final answer: ${l.card.final_answer_ha}`)
+  if (l.translation) parts.push(`Translation: ${l.translation.translation}`)
   for (const t of l.followups ?? []) {
-    parts.push(`Tambaya: ${t.question}`)
-    if (t.answer) parts.push(`Amsa: ${t.answer}`)
+    parts.push(`Question: ${t.question}`)
+    if (t.answer) parts.push(`Answer: ${t.answer}`)
   }
   return parts.join('\n')
 }
@@ -90,15 +102,16 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('ask')
   const [loading, setLoading] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 768,
+  )
   const [showJoinQR, setShowJoinQR] = useState(false)
   const [classroomMode, setClassroomMode] = useState(false)
   const photoInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => saveLessons(lessons), [lessons])
   useEffect(() => saveMastery(mastery), [mastery])
-  // "Bude aji" (join QR) only makes sense in classroom LAN mode — the backend serves the
-  // app on 0.0.0.0. In dev mode the QR points at an unreachable localhost, so hide it.
+  // "Open class" QR only works in classroom LAN mode; in dev it points at an unreachable localhost.
   useEffect(() => {
     api.health().then((h) => setClassroomMode(!!h.classroom_mode)).catch(() => setClassroomMode(false))
   }, [])
@@ -110,9 +123,8 @@ export default function App() {
 
   async function handleSend(text: string, image: File | null, sendMode: Mode) {
     if (loading) return
-    // If a lesson is open and this is a plain free-form question (no image, not an explicit
-    // quiz/translate pick), continue that lesson as a follow-up instead of starting a new
-    // topic. Explicit quiz/translate/photo still spawn a fresh lesson.
+    // Free-form 'ask' while a lesson is open continues it as a follow-up; quiz/translate/photo
+    // still spawn a fresh lesson.
     if (activeId && sendMode === 'ask' && !image && text.trim()) {
       setLoading(true)
       try {
@@ -125,7 +137,7 @@ export default function App() {
     const id = uid()
     const pending: Lesson = {
       id,
-      input: text || (image ? 'Bayyana wannan hoto' : ''),
+      input: text || (image ? 'Explain this photo' : ''),
       image: image ? URL.createObjectURL(image) : undefined,
       topic: titleFrom(text),
       intent: image ? 'photo' : sendMode === 'ask' ? 'explain' : sendMode,
@@ -152,8 +164,7 @@ export default function App() {
         const r = await api.translate(text, 'auto')
         patchLesson(id, (l) => ({ ...l, intent: 'translate', pending: false, translation: r }))
       } else {
-        // Free-form 'ask': Gemma routes intent, then streams the answer section-by-section
-        // (NDJSON) so the lesson card fills in live instead of waiting for the whole blob.
+        // Free-form 'ask': backend routes intent, then streams the card section-by-section.
         await api.companionStream(text, (s) => patchLesson(id, (l) => applySection(l, s)))
         patchLesson(id, (l) => (l.pending ? { ...l, pending: false } : l))
       }
@@ -166,14 +177,18 @@ export default function App() {
     }
   }
 
+  // Only auto-collapse the sidebar on small screens; keep it open on desktop.
+  const closeOnMobile = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) setSidebarOpen(false)
+  }
   const goHome = () => {
     setActiveId(null)
     setMode('ask')
-    setSidebarOpen(false)
+    closeOnMobile()
   }
   const selectLesson = (id: string) => {
     setActiveId(id)
-    setSidebarOpen(false)
+    closeOnMobile()
   }
   const deleteLesson = (id: string) =>
     setLessons((prev) => {
@@ -214,12 +229,11 @@ export default function App() {
       patchTurn((t) => ({ ...t, pending: false }))
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      patchTurn((t) => ({ ...t, pending: false, error: true, answer: t.answer || `Kuskure: ${msg}` }))
+      patchTurn((t) => ({ ...t, pending: false, error: true, answer: t.answer || `Error: ${msg}` }))
     }
   }
 
   const practiceMore = (topic: string) => handleSend(topic, null, 'quiz')
-  // Next topic is whatever Gemma suggested for this lesson — no hardcoded curriculum.
   const goNextTopic = (next: string) => {
     if (next.trim()) handleSend(next, null, 'ask')
   }
@@ -236,26 +250,29 @@ export default function App() {
         onDelete={deleteLesson}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div
+        className={`flex min-w-0 flex-1 flex-col transition-[margin] duration-200 ${
+          sidebarOpen ? 'md:ml-[260px]' : 'ml-0'
+        }`}
+      >
         {/* top bar */}
         <header className="flex items-center gap-3 px-4 py-3">
           <button
-            onClick={() => setSidebarOpen(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-white/10 md:hidden"
-            aria-label="Menu"
+            onClick={() => setSidebarOpen((v) => !v)}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-white/10 hover:text-ink"
+            aria-label="Toggle sidebar"
           >
             <MenuIcon size={20} />
           </button>
           <LogoMark size={24} />
           <span className="font-semibold">malami</span>
-          <span className="text-[13px] text-faint">· Malamin Hausa</span>
           {classroomMode && (
             <button
               onClick={() => setShowJoinQR(true)}
               className="ml-auto flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] text-muted hover:bg-white/10 hover:text-ink"
-              title="Bude aji akan LAN — dalibai su shiga da wayarsu"
+              title="Open the class over LAN — students join with their own phones"
             >
-              <QrIcon size={16} /> Bude aji
+              <QrIcon size={16} /> Open class
             </button>
           )}
         </header>

@@ -34,12 +34,14 @@ async def chat(
     system: str | None,
     user: str,
     images: list[bytes] | None = None,
+    options: dict | None = None,
 ) -> str:
-    """Single-turn chat. `images` are raw bytes (Ollama accepts bytes/base64/path)."""
+    """Single-turn chat. `images` are raw bytes (Ollama accepts bytes/base64/path).
+    `options` overlays the shared generation defaults (e.g. temperature=0 for translation)."""
     resp = await _get_client().chat(
         model=model,
         messages=_build_messages(system, user, images),
-        options=config.GEN_OPTIONS,
+        options={**config.GEN_OPTIONS, **(options or {})},
         keep_alive=config.KEEP_ALIVE,
     )
     return resp["message"]["content"].strip()

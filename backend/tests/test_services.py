@@ -203,6 +203,83 @@ def test_lesson_falls_back_on_bad_json():
     assert out["key_terms"] == []
 
 
+def test_lesson_fills_glosses_from_the_vetted_path():
+    # Glosses are NOT taken from the lesson JSON — the model invents Hausa words when it
+    # writes them inline. They come from services.hausa_gloss, which vets its output.
+    raw = (
+        '{"simple_explanation_ha": "Plants make food from light.", '
+        '"example_ha": "A mango tree.", "summary_ha": "Light in, sugar out."}'
+    )
+    with patch("app.services.oc.chat", new=AsyncMock(return_value=raw)), \
+         patch("app.services.hausa_gloss", new=AsyncMock(return_value="HA")) as g:
+        out = run(services.lesson("What is photosynthesis?", "explain"))
+    assert out["explanation_gloss_ha"] == "HA"
+    assert out["example_gloss_ha"] == "HA"
+    assert out["summary_gloss_ha"] == "HA"
+    assert g.await_count == 3  # one per conceptual field, no more
+
+
+def test_lesson_gloss_absent_when_unsafe():
+    # A rejected gloss leaves the field empty so the card renders English only.
+    raw = '{"simple_explanation_ha": "Plants make food from light."}'
+    with patch("app.services.oc.chat", new=AsyncMock(return_value=raw)), \
+         patch("app.services.hausa_gloss", new=AsyncMock(return_value="")):
+        out = run(services.lesson("What is photosynthesis?", "explain"))
+    assert out["explanation_gloss_ha"] == ""
+
+
+# ---- Hausa gloss ---------------------------------------------------------------------
+# Format checks only — they catch the model answering with a lecture or the wrong script.
+# They deliberately do NOT judge vocabulary: a word whitelist would cap the app at a
+# hardcoded topic list, so an unfamiliar subject would silently lose its Hausa entirely.
+
+SRC = "Plants need water and sunlight."
+
+
+@pytest.mark.parametrize("gloss,ok,why", [
+    ("Shuke-shuke suna bukatar ruwa da hasken rana.", True, "plain Hausa sentence passes"),
+    ("Ana amfani da tsarin dimokuradiyya a Najeriya.", True, "any topic passes, not just science"),
+    ("Okay, here's the Hausa translation:", False, "preamble rejected"),
+    ("النباتات تحتاج الماء", False, "Arabic/Ajami script rejected"),
+    ("Plants need water and sunlight.", False, "echoing the English is not a gloss"),
+    ("", False, "empty rejected"),
+])
+def test_gloss_guard(gloss, ok, why):
+    assert services._gloss_is_safe(gloss, SRC) is ok, why
+
+
+def test_gloss_guard_rejects_runaway_length():
+    assert services._gloss_is_safe("ruwa " * 100, SRC) is False
+
+
+def test_clean_gloss_strips_label_and_blank_lines():
+    assert services._clean_gloss('\n\nHausa: "Shuke-shuke suna bukatar ruwa."\n') == "Shuke-shuke suna bukatar ruwa."
+
+
+def test_gloss_source_takes_first_sentence_only():
+    # Long inputs degraded output badly, so only the leading sentence is glossed.
+    assert services._gloss_source("One. Two. Three.") == "One."
+    assert services._gloss_source("x" * 300) == ""
+
+
+def test_hausa_gloss_returns_model_output():
+    with patch("app.services.oc.chat", new=AsyncMock(return_value="Shuke-shuke suna bukatar ruwa.")):
+        out = run(services.hausa_gloss("Plants need water."))
+    assert out == "Shuke-shuke suna bukatar ruwa."
+
+
+def test_hausa_gloss_survives_model_error():
+    with patch("app.services.oc.chat", new=AsyncMock(side_effect=ConnectionError("down"))):
+        assert run(services.hausa_gloss("Plants need water.")) == ""
+
+
+def test_lesson_shape_is_complete_even_on_fallback():
+    # Every field is always present, so the frontend never has to guard a missing key.
+    with patch("app.services.oc.chat", new=AsyncMock(return_value="no json here")):
+        out = run(services.lesson("anything", "explain"))
+    assert set(out) == set(services._LESSON_FIELDS)
+
+
 # ---- grade ------------------------------------------------------------------------
 
 def test_grade_parses_json():
@@ -335,13 +412,42 @@ def test_stream_json_objects_respects_braces_in_strings():
 def test_companion_stream_solve_path():
     # math => confident route (no model router call) => streams lesson NDJSON lines.
     chunks = ['{"section":"explanation","text":"e"}\n', '{"section":"answer","text":"x = 3"}\n']
-    with patch("app.services.oc.chat_stream", new=_async_stream(chunks)):
+    with patch("app.services.oc.chat_stream", new=_async_stream(chunks)), \
+         patch("app.services.hausa_gloss", new=AsyncMock(return_value="")):
         async def collect():
             return [o async for o in services.companion_stream("Solve 2x+5=11")]
         out = run(collect())
     assert out[0] == {"section": "intent", "intent": "solve", "topic": "Solve 2x+5=11"}
     assert {"section": "answer", "text": "x = 3"} in out
     assert out[-1] == {"section": "done"}
+
+
+def test_companion_stream_emits_gloss_after_the_english():
+    # The Hausa arrives as its own section once the English sections have streamed, so the
+    # card renders in English immediately and fills in Hausa a moment later.
+    chunks = ['{"section":"explanation","text":"Plants make food."}\n']
+    router = '{"intent": "explain", "topic": "photosynthesis", "direction": null}'
+    with patch("app.services.oc.chat", new=AsyncMock(return_value=router)), \
+         patch("app.services.oc.chat_stream", new=_async_stream(chunks)), \
+         patch("app.services.hausa_gloss", new=AsyncMock(return_value="Shuke-shuke suna samar da abinci.")):
+        async def collect():
+            return [o async for o in services.companion_stream("What is photosynthesis?")]
+        out = run(collect())
+    gloss = [o for o in out if o.get("section") == "gloss"]
+    assert gloss == [{"section": "gloss", "for": "explanation", "text": "Shuke-shuke suna samar da abinci."}]
+    assert out.index(gloss[0]) > 1  # after the English explanation
+
+
+def test_companion_stream_omits_gloss_when_unavailable():
+    chunks = ['{"section":"explanation","text":"Plants make food."}\n']
+    router = '{"intent": "explain", "topic": "photosynthesis", "direction": null}'
+    with patch("app.services.oc.chat", new=AsyncMock(return_value=router)), \
+         patch("app.services.oc.chat_stream", new=_async_stream(chunks)), \
+         patch("app.services.hausa_gloss", new=AsyncMock(return_value="")):
+        async def collect():
+            return [o async for o in services.companion_stream("What is photosynthesis?")]
+        out = run(collect())
+    assert not [o for o in out if o.get("section") == "gloss"]
 
 
 def test_companion_stream_quiz_path():

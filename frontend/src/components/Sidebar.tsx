@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import type { Lesson } from '../lib/types'
 import { titleFrom } from '../lib/store'
-import { HealthBadge } from './HealthBadge'
-import { LogoMark, PencilIcon, SearchIcon, TrashIcon } from './icons'
+import { CollapseIcon, LogoMark, PencilIcon, SearchIcon, TrashIcon } from './icons'
 
 interface Props {
   open: boolean
@@ -39,21 +38,22 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
       </AnimatePresence>
 
       <aside
-        className={`fixed z-40 flex h-full w-[260px] flex-col bg-side transition-transform duration-200 md:static md:translate-x-0 ${
+        className={`fixed z-40 flex h-full w-[260px] flex-col bg-side transition-transform duration-200 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* top: brand + new chat */}
+        {/* top: brand + collapse */}
         <div className="flex items-center justify-between p-3">
           <span className="flex items-center gap-2 px-1 font-bold">
             <LogoMark size={22} /> malami
           </span>
           <button
-            onClick={onNew}
-            title="Koma gida"
+            onClick={onClose}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
             className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-white/10 hover:text-ink"
           >
-            <PencilIcon size={18} />
+            <CollapseIcon size={18} />
           </button>
         </div>
 
@@ -63,13 +63,13 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
             onClick={onNew}
             className="mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[14px] text-ink hover:bg-white/10"
           >
-            <PencilIcon size={17} className="text-muted" /> Koma gida
+            <PencilIcon size={17} className="text-muted" /> Home
           </button>
           <button
             onClick={() => setSearching((v) => !v)}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[14px] text-ink hover:bg-white/10"
           >
-            <SearchIcon size={17} className="text-muted" /> Nemi darasi
+            <SearchIcon size={17} className="text-muted" /> Search lessons
           </button>
           <AnimatePresence>
             {searching && (
@@ -80,7 +80,7 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="nema…"
+                placeholder="search…"
                 className="mt-1 w-full rounded-lg bg-elev px-3 py-2 text-[13px] text-ink outline-none placeholder:text-faint"
               />
             )}
@@ -89,9 +89,9 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
 
         {/* history */}
         <div className="mt-3 flex-1 overflow-y-auto px-2">
-          <p className="px-3 pb-1 text-[11px] font-medium text-faint">Tarihi</p>
+          <p className="px-3 pb-1 text-[11px] font-medium text-faint">History</p>
           {list.length === 0 && (
-            <p className="px-3 py-2 text-[13px] text-faint">Babu darasi tukuna.</p>
+            <p className="px-3 py-2 text-[13px] text-faint">No lessons yet.</p>
           )}
           {list.map((l) => (
             <div
@@ -108,7 +108,7 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
                   onDelete(l.id)
                 }}
                 className="ml-2 hidden shrink-0 text-faint hover:text-err group-hover:block"
-                title="Share"
+                title="Delete"
               >
                 <TrashIcon size={15} />
               </button>
@@ -116,14 +116,13 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
           ))}
         </div>
 
-        {/* footer: health + avatar */}
+        {/* footer: avatar */}
         <div className="border-t border-line p-3">
-          <HealthBadge />
-          <div className="mt-3 flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-[#06231a]">
               MY
             </span>
-            <span className="text-[13px] text-muted">Dalibi</span>
+            <span className="text-[13px] text-muted">Student</span>
           </div>
         </div>
       </aside>

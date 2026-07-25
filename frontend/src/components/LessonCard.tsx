@@ -8,7 +8,7 @@ import { SpeakButton } from './SpeakButton'
 
 type GradeFn = (question: string, reference: string, studentAnswer: string) => Promise<{ correct: boolean; feedback_ha: string }>
 
-// Tiny inline renderer: **bold** + preserved newlines. No external markdown dep.
+// Inline renderer for **bold** + newlines, avoiding a markdown dep.
 function render(content: string) {
   return content.split(/(\*\*[^*]+\*\*)/g).map((seg, i) =>
     seg.startsWith('**') && seg.endsWith('**') ? (
@@ -19,14 +19,44 @@ function render(content: string) {
   )
 }
 
-function Section({ title, speak, children }: { title: string; speak?: string; children: React.ReactNode }) {
+// Short Hausa gloss beside the English — a sidecar on desktop, a tinted strip on phones.
+function HausaGloss({ text }: { text: string }) {
   return (
-    <div className="mb-4">
-      <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-faint">
-        {title}
-        {speak && <SpeakButton text={speak} />}
+    <aside className="mt-2 rounded-xl border border-brand/25 bg-brand/[0.06] px-3 py-2 lg:mt-0">
+      <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-brand">
+        Da Hausa
+        <SpeakButton text={text} lang="hausa" />
       </p>
-      {children}
+      <p className="prose-ha text-[14px] text-muted">{text}</p>
+    </aside>
+  )
+}
+
+function Section({
+  title,
+  speak,
+  speakLang,
+  gloss,
+  children,
+}: {
+  title: string
+  speak?: string
+  speakLang?: 'english' | 'hausa'
+  gloss?: string
+  children: React.ReactNode
+}) {
+  // Two columns only when there's a gloss for the second one.
+  const wide = gloss ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-4' : ''
+  return (
+    <div className={`mb-4 ${wide}`}>
+      <div className="min-w-0">
+        <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-faint">
+          {title}
+          {speak && <SpeakButton text={speak} lang={speakLang} />}
+        </p>
+        {children}
+      </div>
+      {gloss && <HausaGloss text={gloss} />}
     </div>
   )
 }
@@ -43,7 +73,7 @@ function RevealAnswer({ q, a, onGrade }: { q: string; a: string; onGrade?: Grade
     try {
       setResult(await onGrade(q, a, answer.trim()))
     } catch {
-      setResult({ correct: false, feedback_ha: 'Ba a iya duba amsar ba — an samu matsala.' })
+      setResult({ correct: false, feedback_ha: "Couldn't check that answer — something went wrong." })
     } finally {
       setSubmitting(false)
     }
@@ -59,7 +89,7 @@ function RevealAnswer({ q, a, onGrade }: { q: string; a: string; onGrade?: Grade
             value={answer}
             onChange={(e) => setAnswer(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && submit()}
-            placeholder="Rubuta amsarka…"
+            placeholder="Type your answer…"
             className="flex-1 rounded-lg bg-elev2 px-2.5 py-1.5 text-[13px] text-ink outline-none placeholder:text-faint"
           />
           <button
@@ -67,7 +97,7 @@ function RevealAnswer({ q, a, onGrade }: { q: string; a: string; onGrade?: Grade
             disabled={!answer.trim() || submitting}
             className="shrink-0 rounded-lg bg-brand px-2.5 py-1.5 text-[12px] font-medium text-[#06231a] disabled:opacity-40"
           >
-            {submitting ? '…' : 'Duba amsata'}
+            {submitting ? '…' : 'Check answer'}
           </button>
         </div>
       )}
@@ -84,7 +114,7 @@ function RevealAnswer({ q, a, onGrade }: { q: string; a: string; onGrade?: Grade
           onClick={() => setOpen((v) => !v)}
           className="mt-1.5 text-[12px] font-medium text-faint hover:underline"
         >
-          {open ? 'Boye amsa' : 'Nuna amsa'}
+          {open ? 'Hide answer' : 'Show answer'}
         </button>
       )}
       {open && <p className="prose-ha mt-1.5 text-[14px] text-muted">{render(a)}</p>}
@@ -116,7 +146,7 @@ function FollowupComposer({ onSend }: { onSend: (q: string) => void }) {
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && submit()}
-        placeholder="Ci gaba da tambaya kan wannan darasi…"
+        placeholder="Ask a follow-up about this lesson…"
         className="flex-1 rounded-full border border-line bg-elev px-3.5 py-2 text-[14px] text-ink outline-none placeholder:text-faint"
       />
       <button
@@ -124,7 +154,7 @@ function FollowupComposer({ onSend }: { onSend: (q: string) => void }) {
         disabled={!text.trim()}
         className="shrink-0 rounded-full bg-brand px-3.5 py-2 text-[13px] font-medium text-[#06231a] disabled:opacity-40"
       >
-        Aika
+        Send
       </button>
     </div>
   )
@@ -133,6 +163,9 @@ function FollowupComposer({ onSend }: { onSend: (q: string) => void }) {
 export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeMore, onNextTopic, onFollowup }: Props) {
   const grade: GradeFn | undefined = onGrade && ((q, a, s) => onGrade(q, a, s))
   const showFooter = !lesson.pending && !lesson.error && lesson.intent !== 'translate'
+  // Suppress a lone stray step (model artefact): a real solution has several steps or a final answer.
+  const steps = lesson.card?.steps ?? []
+  const showSteps = steps.length > 1 || (steps.length === 1 && !!lesson.card?.final_answer_ha)
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -140,14 +173,13 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
       transition={{ duration: 0.2 }}
       className="mx-auto w-full max-w-3xl"
     >
-      {/* the question, always shown */}
       <div className="mb-4 flex items-start gap-3">
         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-elev2">
           <BookIcon size={16} className="text-muted" />
         </div>
         <div className="min-w-0 flex-1">
           {lesson.image && (
-            <img src={lesson.image} alt="hoto" className="mb-2 max-h-64 rounded-2xl object-contain" />
+            <img src={lesson.image} alt="uploaded" className="mb-2 max-h-64 rounded-2xl object-contain" />
           )}
           <p className="whitespace-pre-wrap text-[15px] text-ink">{lesson.input}</p>
           {!lesson.pending && (
@@ -163,11 +195,16 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
           <Typing />
         </div>
       ) : lesson.error ? (
-        <p className="pl-11 text-[14px] text-err">Kuskure: {lesson.errorMsg}</p>
+        <p className="pl-11 text-[14px] text-err">Error: {lesson.errorMsg}</p>
       ) : (
         <div className="rounded-2xl border border-line bg-elev/40 p-4">
+          {/* translation is the one Hausa-dominant output — speak it in Hausa */}
           {lesson.intent === 'translate' && lesson.translation && (
-            <Section title="Fassara" speak={lesson.translation.translation}>
+            <Section
+              title="Translation"
+              speak={lesson.translation.translation}
+              speakLang={lesson.translation.tgt === 'ha' ? 'hausa' : 'english'}
+            >
               <p className="prose-ha text-[16px]">{render(lesson.translation.translation)}</p>
               <p className="mt-2 text-[12px] text-faint">
                 {lesson.translation.src} → {lesson.translation.tgt} · {lesson.translation.model}
@@ -176,7 +213,7 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
           )}
 
           {lesson.intent === 'quiz' && lesson.quizItems && (
-            <Section title="Tambayoyin gwaji">
+            <Section title="Practice questions">
               <div className="flex flex-col gap-2">
                 {lesson.quizItems.map((q, i) => (
                   <RevealAnswer key={i} q={`${i + 1}. ${q.q_ha}`} a={q.answer_ha} onGrade={grade} />
@@ -187,12 +224,16 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
 
           {lesson.card && (
             <>
-              <Section title="Bayani mai sauki" speak={lesson.card.simple_explanation_ha}>
+              <Section
+                title="Explanation"
+                speak={lesson.card.simple_explanation_ha}
+                gloss={lesson.card.explanation_gloss_ha}
+              >
                 <p className="prose-ha text-[16px]">{render(lesson.card.simple_explanation_ha)}</p>
               </Section>
 
-              {lesson.card.steps.length > 0 && (
-                <Section title="Mataki-mataki">
+              {showSteps && (
+                <Section title="Step by step">
                   <ol className="list-decimal space-y-1 pl-5 text-[15px]">
                     {lesson.card.steps.map((s, i) => (
                       <li key={i} className="prose-ha">{render(s)}</li>
@@ -202,33 +243,40 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
               )}
 
               {lesson.card.final_answer_ha && (
-                <Section title="Amsar karshe">
+                <Section title="Final answer">
                   <p className="text-[16px] font-semibold text-brand">{lesson.card.final_answer_ha}</p>
                 </Section>
               )}
 
               {lesson.card.key_terms.length > 0 && (
-                <Section title="Muhimman kalmomi">
+                <Section title="Key terms">
                   <div className="flex flex-col gap-1.5">
-                    {lesson.card.key_terms.map((t, i) => (
-                      <p key={i} className="text-[14px]">
-                        <strong className="text-ink">{t.term_en}</strong>
-                        <span className="text-faint"> ({t.term_ha}) </span>
-                        <span className="text-muted">— {t.meaning_ha}</span>
-                      </p>
-                    ))}
+                    {lesson.card.key_terms.map((t, i) => {
+                      // Show the Hausa word only when distinct — the model echoes the English
+                      // term when no Hausa one exists, and "Glucose (Glucose)" is just noise.
+                      const ha = t.term_ha?.trim()
+                      const distinct = ha && ha.toLowerCase() !== t.term_en.trim().toLowerCase()
+                      const meaning = t.meaning_ha?.trim()
+                      return (
+                        <p key={i} className="text-[14px]">
+                          <strong className="text-ink">{t.term_en}</strong>
+                          {distinct && <span className="text-faint"> ({ha})</span>}
+                          {meaning && <span className="text-muted"> — {meaning}</span>}
+                        </p>
+                      )
+                    })}
                   </div>
                 </Section>
               )}
 
               {lesson.card.example_ha && (
-                <Section title="Misali">
+                <Section title="Example" gloss={lesson.card.example_gloss_ha}>
                   <p className="prose-ha text-[15px] text-muted">{render(lesson.card.example_ha)}</p>
                 </Section>
               )}
 
               {lesson.card.common_mistakes_ha.length > 0 && (
-                <Section title="Kuskuren gama gari">
+                <Section title="Common mistakes">
                   <ul className="list-disc space-y-1 pl-5 text-[14px] text-muted">
                     {lesson.card.common_mistakes_ha.map((m, i) => (
                       <li key={i}>{m}</li>
@@ -238,7 +286,7 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
               )}
 
               {lesson.card.mini_quiz.length > 0 && (
-                <Section title="Gwada kanka">
+                <Section title="Test yourself">
                   <div className="flex flex-col gap-2">
                     {lesson.card.mini_quiz.map((q, i) => (
                       <RevealAnswer key={i} q={q.q_ha} a={q.answer_ha} onGrade={grade} />
@@ -248,7 +296,9 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
               )}
 
               {lesson.card.summary_ha && (
-                <p className="mt-2 text-[13px] italic text-faint">{lesson.card.summary_ha}</p>
+                <Section title="In short" gloss={lesson.card.summary_gloss_ha}>
+                  <p className="text-[13px] italic text-faint">{lesson.card.summary_ha}</p>
+                </Section>
               )}
             </>
           )}
@@ -258,7 +308,7 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
               {masteryPct != null && (
                 <>
                   <p className="mb-1 text-[12px] text-faint">
-                    Ka kammala kimanin <strong className="text-ink">{masteryPct}%</strong> na batun "{lesson.topic}"
+                    You're about <strong className="text-ink">{masteryPct}%</strong> through "{lesson.topic}"
                   </p>
                   <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-elev">
                     <div className="h-full rounded-full bg-brand" style={{ width: `${masteryPct}%` }} />
@@ -271,7 +321,7 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
                     onClick={onPracticeMore}
                     className="rounded-full border border-line px-3 py-1.5 text-[12px] text-ink hover:bg-white/5"
                   >
-                    Gwada karin tambayoyi 5
+                    Practice more questions
                   </button>
                 )}
                 {nextTopic && onNextTopic && (
@@ -279,7 +329,7 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
                     onClick={onNextTopic}
                     className="rounded-full bg-brand px-3 py-1.5 text-[12px] font-medium text-[#06231a]"
                   >
-                    Koyi na gaba: {nextTopic}
+                    Learn next: {nextTopic}
                   </button>
                 )}
               </div>
@@ -288,7 +338,7 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
         </div>
       )}
 
-      {/* follow-up thread — the multi-turn continuation of this lesson */}
+      {/* follow-up thread */}
       {!lesson.pending && !lesson.error && onFollowup && (
         <div className="mt-4">
           {(lesson.followups ?? []).map((t) => (

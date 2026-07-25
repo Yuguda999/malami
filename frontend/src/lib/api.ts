@@ -1,9 +1,4 @@
-// Backend API client. Base URL is env-overridable; defaults to the local backend.
-// Fully offline: this only ever talks to the local backend (which talks to local Ollama).
-
-// Relative by default => same-origin. Classroom mode serves app + API on one origin, so
-// this works from any phone on the LAN. Dev uses the Vite proxy (see vite.config.ts).
-// Override with VITE_API_BASE only if the backend runs on a different origin.
+// Relative base => same-origin, so any phone on the classroom LAN reaches the API.
 const BASE = import.meta.env.VITE_API_BASE ?? ''
 
 export type AskMode = 'explain' | 'stepbystep'
@@ -30,16 +25,18 @@ export interface Health {
   error?: string
 }
 
-// Mirrors backend/app/services.py's normalized LessonCard shape.
 export interface LessonCardResp {
   simple_explanation_ha: string
+  explanation_gloss_ha: string
   key_terms: { term_en: string; term_ha: string; meaning_ha: string }[]
   example_ha: string
+  example_gloss_ha: string
   steps: string[]
   final_answer_ha: string
   common_mistakes_ha: string[]
   mini_quiz: QuizItem[]
   summary_ha: string
+  summary_gloss_ha: string
   next_topic_ha: string
 }
 
@@ -61,10 +58,13 @@ export interface JoinInfo {
   qr_png_base64: string
 }
 
-// One NDJSON line from /api/companion/stream. `section` discriminates the shape.
+// One NDJSON line from /api/companion/stream, discriminated by `section`.
 export type StreamSection =
   | { section: 'intent'; intent: 'solve' | 'explain' | 'quiz' | 'translate'; topic: string }
   | { section: 'explanation'; text: string }
+  | { section: 'example'; text: string }
+  // Vetted Hausa gloss for an earlier section; absent when none could be produced (stays English-only).
+  | { section: 'gloss'; for: 'explanation' | 'example' | 'summary'; text: string }
   | { section: 'step'; text: string }
   | { section: 'answer'; text: string }
   | { section: 'term'; en: string; ha: string; meaning: string }
@@ -98,8 +98,7 @@ export const api = {
 
   companion: (text: string) => postJSON<CompanionResp>('/api/companion', { text }),
 
-  // Streaming companion: reads NDJSON (one section dict per line) and fires `onSection`
-  // as each arrives, so the UI renders progressively. Resolves when the stream ends.
+  // Reads NDJSON and fires `onSection` per line so the UI renders progressively.
   companionStream: async (
     text: string,
     onSection: (s: StreamSection) => void,
@@ -127,7 +126,7 @@ export const api = {
           try {
             onSection(JSON.parse(line) as StreamSection)
           } catch {
-            /* skip a malformed line rather than aborting the whole stream */
+            // skip a malformed line rather than abort the stream
           }
         }
       }
@@ -137,7 +136,7 @@ export const api = {
       try {
         onSection(JSON.parse(last) as StreamSection)
       } catch {
-        /* ignore trailing partial */
+        // ignore trailing partial
       }
     }
   },
@@ -145,8 +144,7 @@ export const api = {
   grade: (question: string, reference: string, student_answer: string) =>
     postJSON<GradeResp>('/api/grade', { question, reference, student_answer }),
 
-  // Streamed plain-text follow-up on a lesson. `context` carries the prior lesson +
-  // earlier turns so Gemma keeps the thread. Fires onDelta with each text chunk.
+  // Streamed plain-text follow-up; `context` carries the prior lesson + turns to keep the thread.
   followupStream: async (
     context: string,
     question: string,
@@ -174,13 +172,13 @@ export const api = {
     return r.json() as Promise<JoinInfo>
   },
 
-  // Optional backend Hausa TTS (YarnGPT). Returns a WAV blob, or throws (e.g. 503 if the
-  // TTS service isn't installed) so the caller can fall back to browser speechSynthesis.
-  tts: async (text: string, speaker = 'hausa_female1'): Promise<Blob> => {
+  // Optional backend YarnGPT TTS (WAV blob); throws so callers can fall back to speechSynthesis.
+  // Defaults to English; pass lang:'hausa' only for Hausa-dominant text like a translation.
+  tts: async (text: string, lang?: 'english' | 'hausa'): Promise<Blob> => {
     const r = await fetch(`${BASE}/api/tts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, speaker }),
+      body: JSON.stringify(lang ? { text, lang } : { text }),
     })
     if (!r.ok) throw new Error(`tts ${r.status}`)
     return r.blob()

@@ -18,9 +18,8 @@ from . import config, services
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Prewarm the model in the BACKGROUND so the first student request isn't paying
-    # cold-load cost — but don't block startup on it, or the server would refuse
-    # connections until the warm-up generation finishes (~30s on CPU).
+    # Prewarm in the BACKGROUND, not inline: blocking startup on it would refuse
+    # connections until the ~30s CPU warm-up finished.
     task = asyncio.create_task(services.prewarm()) if config.PREWARM else None
     try:
         yield
@@ -31,7 +30,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="malami API",
-    description="Offline Hausa Study Buddy — backend",
+    description="Offline study buddy for Nigerian students (English-first, Hausa code-switch) — backend",
     version="0.3.0",
     lifespan=lifespan,
 )
@@ -79,7 +78,10 @@ class FollowupReq(BaseModel):
 
 class TTSReq(BaseModel):
     text: str = Field(..., min_length=1)
-    speaker: str = "hausa_female1"
+    # None => config default (Nigerian English voice); client overrides only for
+    # Hausa-dominant text, e.g. a translation result.
+    speaker: str | None = None
+    lang: str | None = None
 
 
 # ---- api ---------------------------------------------------------------------
@@ -157,19 +159,19 @@ async def api_followup_stream(req: FollowupReq):
             async for piece in services.followup_stream(req.context, req.question):
                 yield piece
         except Exception as e:  # noqa: BLE001
-            yield f"\n[Kuskure: {e}]"
+            yield f"\n[Error: {e}]"
 
     return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
 
 
 @app.post("/api/tts")
 async def api_tts(req: TTSReq):
-    """Optional Hausa TTS (YarnGPT). 503 if not installed — the frontend then falls back
-    to the browser's speechSynthesis. Runs the blocking torch call off the event loop."""
+    """Optional Nigerian-accent TTS (YarnGPT). 503 if not installed — the frontend then falls
+    back to the browser's speechSynthesis. Runs the blocking torch call off the event loop."""
     if not services.tts_available():
         raise HTTPException(status_code=503, detail="TTS not installed (see scripts/fetch_yarngpt.sh)")
     try:
-        audio = await run_in_threadpool(services.synthesize_tts, req.text, req.speaker)
+        audio = await run_in_threadpool(services.synthesize_tts, req.text, req.speaker, req.lang)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"TTS error: {e}") from e
     return Response(content=audio, media_type="audio/wav")
@@ -198,8 +200,7 @@ async def api_vision(image: UploadFile = File(...), prompt: str = Form("")):
 
 
 # ---- classroom LAN mode: serve the built PWA on this same origin/port ---------
-# Mounted LAST so it never shadows the /api/* routes above. Only active when
-# MALAMI_SERVE_STATIC=1 (see scripts/classroom_mode.sh) and the frontend has been built.
+# Mounted LAST so it never shadows the /api/* routes above.
 if config.SERVE_STATIC:
     _dist = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
     if _dist.is_dir():

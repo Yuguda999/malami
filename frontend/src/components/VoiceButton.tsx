@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { transcribeHausa } from '../lib/whisper'
+import { transcribe } from '../lib/whisper'
 import { MicIcon } from './icons'
 
 type Status = 'idle' | 'recording' | 'transcribing' | 'error'
@@ -10,9 +10,8 @@ interface Props {
   onTranscript: (text: string) => void
 }
 
-// Tap to record, tap again to stop + transcribe (on-device Whisper — see lib/whisper.ts).
-// Deliberately fills the composer with the transcript rather than auto-sending: Hausa
-// transcription quality is best-effort, so the student gets a chance to check/edit it.
+// Tap to record, tap again to stop + transcribe (on-device Whisper). Fills the composer
+// rather than auto-sending so the student can fix the best-effort transcript.
 export function VoiceButton({ disabled, onTranscript }: Props) {
   const [status, setStatus] = useState<Status>('idle')
   const [errorMsg, setErrorMsg] = useState('')
@@ -33,7 +32,7 @@ export function VoiceButton({ disabled, onTranscript }: Props) {
         setStatus('transcribing')
         try {
           const blob = new Blob(chunksRef.current, { type: recorder.mimeType })
-          const text = await transcribeHausa(blob)
+          const text = await transcribe(blob)
           onTranscript(text)
           setStatus('idle')
         } catch (e) {
@@ -45,7 +44,7 @@ export function VoiceButton({ disabled, onTranscript }: Props) {
       recorder.start()
       setStatus('recording')
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : 'Ba a iya samun microphone ba')
+      setErrorMsg(e instanceof Error ? e.message : 'Could not access the microphone')
       setStatus('error')
     }
   }
@@ -53,7 +52,7 @@ export function VoiceButton({ disabled, onTranscript }: Props) {
   const stop = () => recorderRef.current?.stop()
 
   const label =
-    status === 'recording' ? 'Danna don tsayarwa' : status === 'transcribing' ? 'Yana rubutawa…' : 'Yi magana'
+    status === 'recording' ? 'Tap to stop' : status === 'transcribing' ? 'Transcribing…' : 'Speak'
 
   return (
     <div className="relative">

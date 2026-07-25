@@ -2,12 +2,13 @@ import { useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { SpeakerIcon } from './icons'
 
-// TTS with two tiers, best voice first:
-//  1) Backend YarnGPT — a real Nigerian-accent Hausa voice (if the service is installed).
-//  2) Browser speechSynthesis — on-device but usually has NO Hausa voice, so it reads with
-//     whatever default exists; we say so rather than mispronouncing silently.
-// Availability is probed once and cached module-wide so we don't retry a missing service.
+// Try backend YarnGPT (Nigerian-accent voice) first, fall back to browser speechSynthesis.
+// English is the default; pass lang="hausa" only for Hausa-dominant text (e.g. a translation),
+// where the browser often has no Hausa voice and we say so rather than mispronounce silently.
+// Backend availability is probed once and cached module-wide.
 let backendTts: boolean | null = null
+
+type SpeakLang = 'english' | 'hausa'
 
 async function backendAvailable(): Promise<boolean> {
   if (backendTts !== null) return backendTts
@@ -20,11 +21,11 @@ async function backendAvailable(): Promise<boolean> {
   return backendTts
 }
 
-function hausaVoice(): SpeechSynthesisVoice | undefined {
-  return window.speechSynthesis?.getVoices().find((v) => v.lang.toLowerCase().startsWith('ha'))
+function findVoice(prefix: string): SpeechSynthesisVoice | undefined {
+  return window.speechSynthesis?.getVoices().find((v) => v.lang.toLowerCase().startsWith(prefix))
 }
 
-export function SpeakButton({ text }: { text: string }) {
+export function SpeakButton({ text, lang = 'english' }: { text: string; lang?: SpeakLang }) {
   const [speaking, setSpeaking] = useState(false)
   const [note, setNote] = useState('')
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -33,14 +34,15 @@ export function SpeakButton({ text }: { text: string }) {
     if (!('speechSynthesis' in window) || !text.trim()) return
     window.speechSynthesis.cancel()
     const utter = new SpeechSynthesisUtterance(text)
-    const voice = hausaVoice()
+    const hausa = lang === 'hausa'
+    const voice = findVoice(hausa ? 'ha' : 'en')
     if (voice) {
       utter.voice = voice
       utter.lang = voice.lang
       setNote('')
     } else {
-      utter.lang = 'ha-NG'
-      setNote('(babu muryar Hausa a na\'urar nan)')
+      utter.lang = hausa ? 'ha-NG' : 'en-NG'
+      if (hausa) setNote('(no Hausa voice on this device)')
     }
     utter.onend = () => setSpeaking(false)
     utter.onerror = () => setSpeaking(false)
@@ -54,7 +56,7 @@ export function SpeakButton({ text }: { text: string }) {
     setSpeaking(true)
     if (await backendAvailable()) {
       try {
-        const blob = await api.tts(text)
+        const blob = await api.tts(text, lang)
         const url = URL.createObjectURL(blob)
         const audio = new Audio(url)
         audioRef.current = audio
@@ -65,7 +67,7 @@ export function SpeakButton({ text }: { text: string }) {
         audio.onerror = () => {
           URL.revokeObjectURL(url)
           setSpeaking(false)
-          speakBrowser() // fall back if playback fails
+          speakBrowser()
         }
         await audio.play()
         return
@@ -82,8 +84,8 @@ export function SpeakButton({ text }: { text: string }) {
     <span className="inline-flex items-center gap-1.5">
       <button
         onClick={speak}
-        title="Karanta da murya"
-        aria-label="Karanta da murya"
+        title="Read aloud"
+        aria-label="Read aloud"
         className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-faint hover:bg-white/10 hover:text-ink ${
           speaking ? 'text-brand' : ''
         }`}

@@ -1,8 +1,6 @@
 import type { QuizItem, TranslateResult } from './api'
 
-// Explicit action the student picked from the HomeScreen, or 'ask' for free-form text
-// (which the backend router auto-classifies into solve/explain/quiz/translate).
-// Photo and voice are separate entry points (file picker / mic), not composer modes.
+// 'ask' is free-form text (backend auto-classifies); quiz/translate are explicit picks.
 export type Mode = 'ask' | 'quiz' | 'translate'
 
 export type Intent = 'solve' | 'explain' | 'quiz' | 'translate' | 'photo'
@@ -13,20 +11,24 @@ export interface KeyTerm {
   meaning_ha: string
 }
 
+// `_ha` fields hold English but keep their names — wire contract with backend + localStorage,
+// now English-primary. Real Hausa lives in `*_gloss_ha` (optional: older persisted lessons predate them).
 export interface LessonCardData {
   simple_explanation_ha: string
+  explanation_gloss_ha?: string
   key_terms: KeyTerm[]
   example_ha: string
+  example_gloss_ha?: string
   steps: string[]
   final_answer_ha: string
   common_mistakes_ha: string[]
   mini_quiz: QuizItem[]
   summary_ha: string
-  next_topic_ha: string // Gemma's suggested next topic (no hardcoded curriculum)
+  summary_gloss_ha?: string
+  next_topic_ha: string
 }
 
-// A follow-up turn appended to a lesson — the multi-turn continuation. Plain streamed
-// text, kept as a small threaded trail under the structured card.
+// A follow-up turn appended to a lesson — plain streamed text under the structured card.
 export interface FollowupTurn {
   id: string
   question: string
@@ -35,8 +37,7 @@ export interface FollowupTurn {
   error?: boolean
 }
 
-// One structured interaction — NOT a chat message. Only one of card/quizItems/translation
-// is populated, keyed by `intent`. `followups` holds any continuation turns.
+// One structured interaction; only one of card/quizItems/translation is set, keyed by `intent`.
 export interface Lesson {
   id: string
   input: string
@@ -53,8 +54,7 @@ export interface Lesson {
   createdAt: number
 }
 
-// Per-topic practice tally, kept client-side only (localStorage). Powers the mastery
-// bar + "learn next" nudge shown after a lesson/quiz.
+// Per-topic practice tally, client-side only (localStorage).
 export interface TopicMastery {
   topic: string
   correct: number
@@ -62,15 +62,15 @@ export interface TopicMastery {
 }
 
 export const MODE_LABEL: Record<Mode, string> = {
-  ask: 'Tambaya',
-  quiz: 'Gwaji',
-  translate: 'Fassara',
+  ask: 'Question',
+  quiz: 'Quiz',
+  translate: 'Translate',
 }
 
 export const INTENT_LABEL: Record<Intent, string> = {
-  solve: 'Warware matsala',
-  explain: 'Bayani',
-  quiz: 'Gwaji',
-  translate: 'Fassara',
-  photo: 'Hoto',
+  solve: 'Solve',
+  explain: 'Explanation',
+  quiz: 'Quiz',
+  translate: 'Translation',
+  photo: 'Photo',
 }

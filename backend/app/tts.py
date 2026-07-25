@@ -1,14 +1,10 @@
-"""Optional on-device Hausa TTS via YarnGPT2b (Apache-2.0, a Nigerian-accent TTS model).
+"""Optional on-device Nigerian-accent TTS via YarnGPT2b (Apache-2.0), lang/speaker configurable.
 
-Deliberately heavy and fully OPTIONAL: torch + the YarnGPT/WavTokenizer stack are large, so
-the base app never depends on them. Every import is done lazily inside functions and wrapped
-in try/except, so importing this module can't break the app. If the deps or model files are
-missing, `available()` returns False, `/api/tts` reports 503, and the frontend falls back to
-the browser's speechSynthesis. Install with backend/scripts/fetch_yarngpt.sh.
-
-Why server-side: YarnGPT is torch-only (no ONNX/WASM), so unlike our in-browser Whisper STT
-it must run on the backend. It runs on the same on-device box as Ollama — still fully offline
-after the one-time model download, and LAN-joined phones get real Hausa audio streamed to them.
+Heavy and fully OPTIONAL: torch + YarnGPT/WavTokenizer are large, so the base app never depends
+on them — every import is lazy and try/except-guarded so importing this module can't break the
+app. Missing deps/weights => available() is False, /api/tts 503s, frontend falls back to browser
+speechSynthesis. Install with backend/scripts/fetch_yarngpt.sh. Server-side because YarnGPT is
+torch-only (no ONNX/WASM); still fully offline after the one-time model download.
 """
 from __future__ import annotations
 
@@ -61,8 +57,10 @@ def _load() -> None:
         _load_error = str(e)
 
 
-def synthesize(text: str, speaker: str | None = None) -> bytes:
-    """Hausa text -> WAV bytes (24kHz). Blocking/CPU-heavy — call via a threadpool."""
+def synthesize(text: str, speaker: str | None = None, lang: str | None = None) -> bytes:
+    """Lesson text -> WAV bytes (24kHz). Blocking/CPU-heavy — call via a threadpool.
+    lang/speaker default to config (Nigerian ENGLISH voice); pass lang="hausa" + a hausa_*
+    speaker for Hausa-dominant text (e.g. a translation result)."""
     import numpy as np
     import soundfile as sf
     import torch
@@ -72,10 +70,9 @@ def synthesize(text: str, speaker: str | None = None) -> bytes:
         raise RuntimeError(_load_error or "TTS not available")
     at, model = _engine
     spk = speaker or config.TTS_DEFAULT_SPEAKER
-    prompt = at.create_prompt(text, lang="hausa", speaker_name=spk)
+    prompt = at.create_prompt(text, lang=lang or config.TTS_DEFAULT_LANG, speaker_name=spk)
     input_ids = at.tokenize_prompt(prompt)
-    # Pass an explicit attention_mask + pad_token_id: silences HF's "may observe unexpected
-    # behavior" warning and makes generation deterministic/reliable.
+    # Explicit attention_mask + pad_token_id: silences HF's warning and keeps generation reliable.
     attention_mask = torch.ones_like(input_ids)
     eos_id = getattr(model.config, "eos_token_id", None)
     with torch.no_grad():

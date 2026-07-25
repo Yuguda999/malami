@@ -17,23 +17,23 @@ export function JoinQR({ onClose }: { onClose: () => void }) {
       <button
         onClick={onClose}
         className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full text-muted hover:bg-white/10"
-        aria-label="Rufe"
+        aria-label="Close"
       >
         <XIcon size={20} />
       </button>
 
-      <h2 className="text-xl font-semibold">Ku shiga aji</h2>
+      <h2 className="text-xl font-semibold">Join the class</h2>
       <p className="max-w-xs text-[13px] text-muted">
-        Ku bude camera na waya ku duba QR — babu intanet, kawai WiFi na aji.
+        Open your phone camera and scan the QR — no internet needed, just the classroom WiFi.
       </p>
 
-      {error && <p className="text-[13px] text-err">Ba a iya samun QR ba: {error}</p>}
+      {error && <p className="text-[13px] text-err">Couldn't load the QR: {error}</p>}
 
       {info && (
         <>
           <img
             src={`data:image/png;base64,${info.qr_png_base64}`}
-            alt="QR don shiga aji"
+            alt="QR code to join the class"
             className="h-64 w-64 rounded-2xl bg-white p-3"
           />
           <p className="rounded-lg bg-elev px-3 py-1.5 font-mono text-[13px] text-ink">{info.lan_url}</p>
