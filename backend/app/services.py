@@ -59,8 +59,9 @@ async def translate(text: str, direction: str = "auto") -> dict:
 
 # ---- Hausa gloss ---------------------------------------------------------------
 # One short English sentence -> the Hausa shown beside it in the UI. Topic-independent.
-# The checks below are FORMAT-only (preamble? wrong script? lecture?) — gemma3:4b's Hausa
-# is unreliable and they cannot tell correct Hausa from confident nonsense.
+# The checks below are FORMAT-only (preamble? wrong script? lecture?) — on-device Gemma's
+# Hausa is unreliable (more so on the 4B tier) and they cannot tell correct Hausa from
+# confident nonsense.
 
 # The model likes to answer a translation request with a lecture about the translation.
 _GLOSS_PREAMBLE = re.compile(
@@ -108,7 +109,7 @@ def _gloss_source(text: str) -> str:
     Long inputs measurably degraded output, so it's one sentence or nothing."""
     for sentence in re.split(r"(?<=[.!?])\s+", (text or "").strip()):
         s = sentence.strip()
-        if len(s) < 25 or _FILLER_OPENER.match(s):
+        if len(s) < 12 or _FILLER_OPENER.match(s):
             continue
         return s if len(s) <= 160 else ""
     return ""

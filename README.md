@@ -5,7 +5,7 @@
 An AI learning companion for Northern Nigerian students — **secondary and university** —
 deliberately
 **not another chatbot**. Ask (or **snap a photo of**) an exam question or topic — in
-**English or Hausa** — and Gemma itself decides what you need (solve a problem, explain a
+**English or Hausa** — and **Gemma 4** itself decides what you need (solve a problem, explain a
 concept, quiz you, or translate), then hands back a **structured lesson card**: simple
 explanation, key terms, worked steps, common mistakes, and a mini self-quiz — not one
 paragraph in a chat thread. Answer the mini-quiz and get graded instantly; a mastery bar
@@ -14,7 +14,8 @@ teacher's laptop into a whole offline classroom — students join over local WiF
 scanning a QR code, no per-device install, no internet at all. **Everything runs
 locally** via [Ollama](https://ollama.com) — it works when the school internet is down.
 
-Built for Track 1 (Local Languages & Literacy).
+Powered by **Gemma 4** (`gemma4:12b`), with a `gemma3:4b` low-RAM tier for cheap classroom
+hardware. Built for Track 1 (Local Languages & Literacy).
 
 ## The story
 A pupil in Zaria has a physics exam. The textbook is in English, the school Wi-Fi is
@@ -41,9 +42,13 @@ that pattern with four deliberate differentiators:
    WiFi, not one device per student (`backend/scripts/classroom_mode.sh`).
 
 ## Stack
-- **Ollama** for on-device inference (CPU-friendly; no GPU required).
-- **`gemma3:4b`** — tutoring, quiz/grade generation, **vision** (reads textbook photos),
-  intent routing, and en→ha.
+- **Ollama** for on-device inference (no cloud; runs on CPU, GPU optional).
+- **`gemma4:12b` (Gemma 4, default)** — tutoring, quiz/grade generation, **vision** (reads
+  textbook photos), intent routing, and en→ha. Gemma 4 ships no 4B size, so 12B is its
+  smallest variant.
+- **Low-RAM tier: `gemma3:4b`** — set `MALAMI_TUTOR_MODEL=gemma3:4b` on a CPU-only / low-RAM
+  box (e.g. a cheap classroom laptop). Same app, same prompts, same JSON contract — faster,
+  with less-fluent Hausa. This is the tier the demo laptop in this repo runs.
 - **`translategemma:4b`** — ha→en translation (Hausa is among its 55 languages).
 - **Backend:** FastAPI (API-only). **Frontend:** React + Vite + Tailwind + Framer Motion,
   installable **PWA** (offline app shell via service worker), or served by the backend
@@ -144,7 +149,9 @@ makes classroom LAN mode work from a phone; dev proxies `/api`→`:8000` via `vi
 Only set this if the backend runs on a different origin), `VITE_WHISPER_MODEL` (voice STT
 model, default `Xenova/whisper-base`).
 
-Low-RAM / phone story: set `MALAMI_TUTOR_MODEL=gemma3:1b` for a faster, text-only build.
+Model tiers: default is **`gemma4:12b`** (Gemma 4). On a CPU-only / low-RAM box set
+`MALAMI_TUTOR_MODEL=gemma3:4b` for the 4B tier; `gemma3:1b` gives an even lighter, text-only
+build. Heavier hardware can go up with `gemma4:26b`.
 
 ## Tests
 ```bash
@@ -175,18 +182,19 @@ local. The badge stays green. See `docs/DEMO.md` for the judge walkthrough.
 - On a CPU box, the first generation after startup is slow (model load); vision is
   ~30s+/image. The UI shows a "yana tunani…" spinner. Streaming hides most of this on the
   text path by showing sections as they land.
-- **Translation routing:** `ha→en` uses `translategemma:4b` (clean); `en→ha` uses
-  `gemma3:4b` because TranslateGemma tends to emit Ajami (Arabic-script) Hausa, whereas
+- **Translation routing:** `ha→en` uses `translategemma:4b` (clean); `en→ha` routes through
+  the Gemma tutor because TranslateGemma tends to emit Ajami (Arabic-script) Hausa, whereas
   Nigerian schools use Boko (Latin). Full **sentences** translate well; isolated technical
-  **terms** (e.g. "gravity") are unreliable on 4B models — a low-resource ceiling.
-- **Code-switching is a correctness fix, not just style.** `gemma3:4b` reasons correctly in
-  English but produces *wrong* content when forced to reason+write purely in Hausa (it
-  literally called an "equation" a "computer problem"). So the prompts keep the technical
-  load — math, solving steps, technical terms, final answer — in **English** (where the
-  model is right) and use **Hausa** for explanation/framing, which is also exactly the
-  track's "code-switch naturally" goal. Hausa prose on 4B is still imperfect (odd phrasing —
-  a low-resource ceiling), but answers are now correct because English carries the reasoning.
-  Larger variants (`gemma3:12b`) improve the Hausa further if the hardware allows.
+  **terms** (e.g. "gravity") are unreliable on smaller models — a low-resource ceiling.
+- **Code-switching is a correctness fix, not just style.** On-device Gemma reasons correctly
+  in English but produces *wrong* content when forced to reason+write purely in Hausa — the
+  4B tier literally called an "equation" a "computer problem". So the prompts keep the
+  technical load — math, solving steps, technical terms, final answer — in **English** (where
+  the model is right) and use **Hausa** for explanation/framing, which is also exactly the
+  track's "code-switch naturally" goal. **Gemma 4 (12B) is markedly more fluent in Hausa**,
+  but the failure mode still surfaces on harder content and the app must stay correct on the
+  4B tier too — so the English-first doctrine holds across every tier and *is* what makes the
+  two tiers wire-compatible.
 - AirLLM was evaluated and **not used** — it targets a GPU-VRAM constraint this project
   doesn't have (see `docs/architecture.md`).
 - **Voice is best-effort, fully offline once fetched.** On-device Whisper

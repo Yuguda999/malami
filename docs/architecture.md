@@ -82,13 +82,17 @@ stays entirely in-browser for voice) — nothing leaves the device/LAN.
 ## Model choices
 | Need | Model | Why |
 |---|---|---|
-| Tutor / quiz / vision | `gemma3:4b` | multimodal (text+image), strong multilingual, 3.3GB — runs on CPU |
-| EN↔HA translation | `translategemma:4b` | fine-tuned for translation; Hausa in its 55 langs; higher fidelity than general model |
+| Tutor / quiz / vision / routing | **`gemma4:12b`** (default) | Gemma 4 — multimodal (text+image), strong multilingual incl. Hausa; the smallest Gemma 4 size (it ships no 4B) |
+| Low-RAM / CPU-only tier | `gemma3:4b` | drop-in via `MALAMI_TUTOR_MODEL=gemma3:4b`; 3.3GB, runs on a cheap CPU box — faster, less-fluent Hausa. What the demo laptop runs |
+| EN↔HA translation | `translategemma:4b` | fine-tuned for translation; Hausa in its 55 langs; higher fidelity than the general model |
 
-Two 4B models ≈ 6.6GB on disk. To limit CPU model-swap thrash, `gemma3:4b` is the default
-resident model; `translategemma:4b` is only invoked on `/api/translate`. The agentic
-router reuses `gemma3:4b` for classification too (no third model) — it's a short prompt/
-short output call, so it's cheap relative to the worker calls that follow it.
+**Gemma 4 has no 4B variant** — the sizes are 12B, 26B, 31B. So malami defaults to
+`gemma4:12b` and *down-tiers* to the previous-generation `gemma3:4b` when the hardware can't
+hold a 12B model (set `MALAMI_TUTOR_MODEL=gemma3:4b`). The two tiers are wire-compatible —
+same prompts, same JSON contract, same endpoints — because the English-first code-switch
+doctrine is what keeps answers correct on *either* model. The agentic router reuses the
+tutor model for classification (no extra model); `translategemma:4b` is only invoked on
+`/api/translate`. `keep_alive=-1` keeps the tutor resident to avoid CPU model-swap thrash.
 
 ## Why not AirLLM
 AirLLM streams model layers from disk to run 70B–405B models on tiny **GPU VRAM**. This

@@ -256,10 +256,17 @@ def test_clean_gloss_strips_label_and_blank_lines():
     assert services._clean_gloss('\n\nHausa: "Shuke-shuke suna bukatar ruwa."\n') == "Shuke-shuke suna bukatar ruwa."
 
 
-def test_gloss_source_takes_first_sentence_only():
-    # Long inputs degraded output badly, so only the leading sentence is glossed.
-    assert services._gloss_source("One. Two. Three.") == "One."
+def test_gloss_source_takes_one_sentence():
+    # Long inputs degraded output badly, so only a single sentence is glossed.
+    assert services._gloss_source("Plants need water. They also need light.") == "Plants need water."
     assert services._gloss_source("x" * 300) == ""
+
+
+def test_gloss_source_skips_filler_openers():
+    # "Let's explore the concept of gravity." is throat-clearing; glossing it wastes the one
+    # Hausa line the card has (seen in a real lesson).
+    text = "Let's explore the concept of gravity. Gravity is a force that attracts two objects."
+    assert services._gloss_source(text) == "Gravity is a force that attracts two objects."
 
 
 def test_hausa_gloss_returns_model_output():

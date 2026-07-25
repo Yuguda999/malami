@@ -3,9 +3,11 @@
 LANGUAGE DOCTRINE — ENGLISH IS PRIMARY, HAUSA IS THE SUPPORT SWITCH.
 
 Two reasons, one technical and one pedagogical:
-  1. gemma3:4b reasons CORRECTLY in English but produces WRONG/nonsense content when
-     forced to reason+write purely in Hausa (it once called an "equation" a "computer
-     problem"). Keeping the teaching load in English keeps the answers CORRECT.
+  1. On-device Gemma reasons CORRECTLY in English but degrades when forced to reason+write
+     purely in Hausa — the low-RAM 4B tier once called an "equation" a "computer problem".
+     Gemma 4 (12B) is markedly better in Hausa, but the same failure mode still surfaces on
+     harder content, and the app must stay correct on the 4B tier too. Keeping the teaching
+     load in English keeps the answers CORRECT across every model tier.
   2. Nigerian students sit WAEC/NECO/university exams IN ENGLISH. The lesson must read
      like the exam. Hausa is not the medium — it is the unlock: a short aside that makes
      a hard idea click, a local analogy, a nudge of encouragement.
@@ -20,7 +22,7 @@ final_answer_ha, ...). They are the wire contract with the frontend and localSto
 lessons, so they are kept as-is — read them as "the lesson field", not "the Hausa field".
 """
 
-# ---- Tutor (gemma3:4b) -------------------------------------------------------
+# ---- Tutor (tutor model) -------------------------------------------------------
 
 # Shared code-switch doctrine, embedded in every teaching prompt.
 CODESWITCH_RULES = """LANGUAGE RULES — ENGLISH FIRST, HAUSA AS A REQUIRED SUPPORT GLOSS (like a real Nigerian teacher in class):
@@ -55,7 +57,7 @@ def tutor_user_prompt(text: str, mode: str) -> str:
     return f"{instr}\n\n{text.strip()}"
 
 
-# ---- Vision (gemma3:4b multimodal) ------------------------------------------
+# ---- Vision (tutor model multimodal) ------------------------------------------
 
 VISION_SYSTEM = TUTOR_SYSTEM
 
@@ -67,7 +69,7 @@ VISION_DEFAULT_PROMPT = (
 )
 
 
-# ---- Quiz (gemma3:4b, JSON out) ---------------------------------------------
+# ---- Quiz (tutor model, JSON out) ---------------------------------------------
 
 QUIZ_SYSTEM = (
     "You write exam-practice questions for students in Northern Nigeria — secondary and "
@@ -120,7 +122,7 @@ def translate_prompt(text: str, src: str, tgt: str) -> str:
     )
 
 
-# ---- Hausa gloss (gemma3:4b) -------------------------------------------------
+# ---- Hausa gloss (tutor model) -------------------------------------------------
 # The one place Hausa prose is generated. Few-shot anchors register (school Hausa), script
 # (Boko not Ajami) and keeping technical terms in English. Still wrong on unfamiliar vocab —
 # the model's ceiling, not a bug.
@@ -169,7 +171,7 @@ def hausa_gloss_prompt(text: str) -> str:
     )
 
 
-# ---- Router (gemma3:4b, JSON out) --------------------------------------------
+# ---- Router (tutor model, JSON out) --------------------------------------------
 # Gemma decides the intent before any worker prompt runs; services.py falls back to a
 # heuristic if this JSON doesn't parse, so one bad generation can't break the demo.
 
@@ -190,7 +192,7 @@ def router_user_prompt(text: str) -> str:
     return f"Student message:\n{text.strip()}\n\nJSON:"
 
 
-# ---- Lesson (gemma3:4b, JSON out) --------------------------------------------
+# ---- Lesson (tutor model, JSON out) --------------------------------------------
 # Structured multi-section output — backbone of the non-chat "lesson card" UI.
 
 LESSON_SYSTEM = (
@@ -236,7 +238,7 @@ def lesson_user_prompt(text: str, kind: str) -> str:
     return f"{instr}\n\n{text.strip()}\n\nJSON:"
 
 
-# ---- Lesson STREAMING (gemma3:4b, NDJSON out) --------------------------------
+# ---- Lesson STREAMING (tutor model, NDJSON out) --------------------------------
 # One JSON object per line, in order, so the frontend renders each section as it arrives.
 
 LESSON_STREAM_SYSTEM = (
@@ -276,7 +278,7 @@ def lesson_stream_user_prompt(text: str, kind: str) -> str:
     return f"{instr}\n\n{text.strip()}"
 
 
-# ---- Follow-up (gemma3:4b, streamed plain text) ------------------------------
+# ---- Follow-up (tutor model, streamed plain text) ------------------------------
 # Multi-turn continuation; prior lesson + earlier turns passed in as context.
 # Concise persona on purpose: the full TUTOR_SYSTEM made 4B echo the whole rules list
 # back into the answer, so the "don't repeat the instructions" line suppresses that leak.
@@ -300,7 +302,7 @@ def followup_user_prompt(context: str, question: str) -> str:
     )
 
 
-# ---- Grade (gemma3:4b, JSON out) ---------------------------------------------
+# ---- Grade (tutor model, JSON out) ---------------------------------------------
 
 GRADE_SYSTEM = (
     "You are grading a Nigerian student's answer (secondary or university), leniently — "

@@ -6,9 +6,12 @@ from pathlib import Path
 # The ONLY network address the app ever touches.
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
 
-# Two-model pipeline.
-TUTOR_MODEL = os.getenv("MALAMI_TUTOR_MODEL", "gemma3:4b")          # tutor + quiz + vision
-TRANSLATE_MODEL = os.getenv("MALAMI_TRANSLATE_MODEL", "translategemma:4b")  # EN<->HA
+# Two-model pipeline. Primary tutor is Gemma 4 (gemma4:12b) — routing, tutoring, quiz,
+# grading, en->ha, and vision all run on it. Low-RAM / CPU-only boxes that can't hold a 12B
+# model set MALAMI_TUTOR_MODEL=gemma3:4b for the 4B tier (same app, faster, less fluent
+# Hausa). Gemma 4 ships no 4B size, so the down-tier is the prior Gemma generation at 4B.
+TUTOR_MODEL = os.getenv("MALAMI_TUTOR_MODEL", "gemma4:12b")         # tutor + quiz + vision
+TRANSLATE_MODEL = os.getenv("MALAMI_TRANSLATE_MODEL", "translategemma:4b")  # dedicated ha->en
 
 # Drives the health/offline badge.
 REQUIRED_MODELS = [TUTOR_MODEL, TRANSLATE_MODEL]
