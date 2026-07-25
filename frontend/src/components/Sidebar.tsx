@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import type { Lesson } from '../lib/types'
 import { titleFrom } from '../lib/store'
 import { HealthBadge } from './HealthBadge'
-import { BookIcon, PencilIcon, SearchIcon, TrashIcon } from './icons'
+import { LogoMark, PencilIcon, SearchIcon, TrashIcon } from './icons'
 
 interface Props {
   open: boolean
@@ -46,7 +46,7 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
         {/* top: brand + new chat */}
         <div className="flex items-center justify-between p-3">
           <span className="flex items-center gap-2 px-1 font-bold">
-            <BookIcon size={18} className="text-brand" /> malami
+            <LogoMark size={22} /> malami
           </span>
           <button
             onClick={onNew}

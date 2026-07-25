@@ -5,7 +5,7 @@ import { Composer } from './components/Composer'
 import { HomeScreen } from './components/HomeScreen'
 import { LessonCard } from './components/LessonCard'
 import { JoinQR } from './components/JoinQR'
-import { MenuIcon, QrIcon } from './components/icons'
+import { LogoMark, MenuIcon, QrIcon } from './components/icons'
 import type { Lesson, LessonCardData, Mode, TopicMastery } from './lib/types'
 import {
   loadLessons, saveLessons, titleFrom, uid,
@@ -246,6 +246,7 @@ export default function App() {
           >
             <MenuIcon size={20} />
           </button>
+          <LogoMark size={24} />
           <span className="font-semibold">malami</span>
           <span className="text-[13px] text-faint">· Malamin Hausa</span>
           {classroomMode && (

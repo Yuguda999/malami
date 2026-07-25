@@ -21,6 +21,26 @@ function Svg({ size = 20, children, ...props }: IconProps & { children: React.Re
   )
 }
 
+// Brand logo mark: open book + rising light (matches public/favicon.svg). Fixed colors so
+// it always reads as the logo. Use for brand spots; BookIcon stays for generic book uses.
+export const LogoMark = ({ size = 40 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <rect width="64" height="64" rx="14" fill="#0f1720" />
+    <g fill="#2fb37a">
+      <circle cx="32" cy="17" r="3.4" />
+      <rect x="30.6" y="6" width="2.8" height="6" rx="1.4" />
+      <rect x="43.2" y="15.6" width="6" height="2.8" rx="1.4" />
+      <rect x="14.8" y="15.6" width="6" height="2.8" rx="1.4" />
+      <rect x="40.4" y="9.2" width="2.8" height="6" rx="1.4" transform="rotate(45 41.8 12.2)" />
+      <rect x="20.8" y="9.2" width="2.8" height="6" rx="1.4" transform="rotate(-45 22.2 12.2)" />
+    </g>
+    <g fill="none" stroke="#2fb37a" strokeWidth="3.2" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M32 32 C 27 28, 19 28, 14 30 L 14 48 C 19 46, 27 46, 32 50 C 37 46, 45 46, 50 48 L 50 30 C 45 28, 37 28, 32 32 Z" />
+      <path d="M32 32 L 32 50" />
+    </g>
+  </svg>
+)
+
 export const BookIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />

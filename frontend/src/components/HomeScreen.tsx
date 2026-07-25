@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import type { Mode } from '../lib/types'
-import { BookIcon, CameraIcon, QuizIcon, TranslateIcon } from './icons'
+import { BookIcon, CameraIcon, LogoMark, QuizIcon, TranslateIcon } from './icons'
 import type { ReactNode } from 'react'
 
 const EXAMPLES = [
@@ -19,8 +19,8 @@ interface Props {
 export function HomeScreen({ onAction, onExample, onPhoto }: Props) {
   return (
     <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center px-4 text-center">
-      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-[#06231a]">
-        <BookIcon size={28} />
+      <div className="mb-4">
+        <LogoMark size={56} />
       </div>
       <h1 className="mb-2 text-2xl font-semibold">Sannu! Me kake so ka koya yau?</h1>
       <p className="mb-6 text-[14px] text-muted">
