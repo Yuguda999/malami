@@ -25,7 +25,7 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
 
   return (
     <>
-      {/* mobile backdrop */}
+      {/* backdrop — covers both mobile AND desktop when open */}
       <AnimatePresence>
         {open && (
           <motion.div
@@ -33,43 +33,49 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 z-30 bg-black/50 md:hidden"
+            className="fixed inset-0 z-30 bg-black/50"
           />
         )}
       </AnimatePresence>
 
       <aside
-        className={`fixed z-40 flex h-full w-[260px] flex-col bg-side transition-transform duration-200 md:static md:translate-x-0 ${
+        className={`fixed z-40 flex h-full w-[81vw] md:w-[260px] flex-col bg-side transition-transform duration-300 ease-in-out ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* top: brand + new chat */}
-        <div className="flex items-center justify-between p-3">
-          <span className="flex items-center gap-2 px-1 font-bold">
-            <BookIcon size={18} className="text-brand" /> malami
-          </span>
-          <button
-            onClick={onNew}
-            title="Koma gida"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-white/10 hover:text-ink"
-          >
-            <PencilIcon size={18} />
-          </button>
+        {/* top: brand + actions — padding matches home screen */}
+        <div className="flex items-center justify-between px-[25px] md:px-[29px] pt-[26px] md:pt-[22px] pb-2">
+          <div className="flex items-center">
+            {/* Full logo (icon + Malami text) — shown inside open sidebar */}
+            <img src="/Logo full malami desktop.svg" alt="malami" className="hidden md:block h-6" />
+            <img src="/Logo full malami mobile.svg" alt="malami" className="md:hidden h-6" />
+          </div>
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => setSearching((v) => !v)}
+              className="cursor-pointer text-muted hover:text-ink transition-colors"
+              title="Nemi darasi"
+            >
+              <SearchIcon size={20} />
+            </button>
+            <button
+              onClick={onClose}
+              className="cursor-pointer text-muted hover:text-ink transition-colors"
+              title="Rufe"
+            >
+              {/* nav close.svg — close icon after sidebar is triggered open */}
+              <img src="/nav close.svg" alt="Close" className="w-6" />
+            </button>
+          </div>
         </div>
 
-        {/* new session + search buttons */}
-        <div className="px-2">
+        {/* new session + search input — padding matches home screen */}
+        <div className="px-[25px] md:px-[29px] pt-6">
           <button
             onClick={onNew}
-            className="mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[14px] text-ink hover:bg-white/10"
+            className="cursor-pointer mb-1 flex w-full items-center gap-3 rounded-lg px-2 py-2 text-[15px] text-ink hover:bg-white/5 transition-colors"
           >
-            <PencilIcon size={17} className="text-muted" /> Koma gida
-          </button>
-          <button
-            onClick={() => setSearching((v) => !v)}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[14px] text-ink hover:bg-white/10"
-          >
-            <SearchIcon size={17} className="text-muted" /> Nemi darasi
+            <img src="/New chat svg.svg" alt="Sabon hira" className="w-5" /> Sabon hira
           </button>
           <AnimatePresence>
             {searching && (
@@ -88,7 +94,7 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
         </div>
 
         {/* history */}
-        <div className="mt-3 flex-1 overflow-y-auto px-2">
+        <div className="mt-3 flex-1 overflow-y-auto px-[25px] md:px-[29px]">
           <p className="px-3 pb-1 text-[11px] font-medium text-faint">Tarihi</p>
           {list.length === 0 && (
             <p className="px-3 py-2 text-[13px] text-faint">Babu darasi tukuna.</p>
@@ -107,7 +113,7 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
                   e.stopPropagation()
                   onDelete(l.id)
                 }}
-                className="ml-2 hidden shrink-0 text-faint hover:text-err group-hover:block"
+                className="cursor-pointer ml-2 hidden shrink-0 text-faint hover:text-err group-hover:block"
                 title="Share"
               >
                 <TrashIcon size={15} />
@@ -117,13 +123,12 @@ export function Sidebar({ open, onClose, lessons, activeId, onSelect, onNew, onD
         </div>
 
         {/* footer: health + avatar */}
-        <div className="border-t border-line p-3">
+        <div className="p-4">
           <HealthBadge />
-          <div className="mt-3 flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-[#06231a]">
-              MY
+          <div className="mt-4 flex items-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#052560] text-[14px] font-semibold text-white">
+              MJ
             </span>
-            <span className="text-[13px] text-muted">Dalibi</span>
           </div>
         </div>
       </aside>

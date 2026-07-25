@@ -1,30 +1,35 @@
 @import 'tailwindcss';
 
-/* malami — ChatGPT-style dark theme tokens */
+/* malami — Custom dark theme tokens */
 @theme {
-  --color-app: #212121; /* main chat area */
-  --color-side: #171717; /* sidebar */
-  --color-elev: #2f2f2f; /* composer / hover */
+  --color-app: #151212; /* main chat area background */
+  --color-side: #151212; /* sidebar background */
+  --color-elev: #1f1f1f; /* elevated elements like dropdowns */
   --color-elev2: #303030; /* user bubble */
-  --color-line: #ffffff14;
-  --color-ink: #ececec;
-  --color-muted: #9b9b9b;
-  --color-faint: #6e6e6e;
+  --color-line: #868686; /* fainted texts and rectangle border */
+  --color-ink: #FFFFFF; /* Headings and main text */
+  --color-muted: #D9D9D9; /* icons/svgs default */
+  --color-faint: #868686; /* Fainted texts */
   --color-brand: #2fb37a; /* subtle accent */
   --color-err: #e06b5e;
 }
+
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
 
 html,
 body,
 #root {
   height: 100%;
+  /* dvh = dynamic viewport height: shrinks when mobile keyboard opens */
+  height: 100dvh;
+  overflow: hidden;
 }
 
 body {
   margin: 0;
   background: var(--color-app);
   color: var(--color-ink);
-  font-family: system-ui, 'Segoe UI', Roboto, Helvetica, sans-serif;
+  font-family: 'Poppins', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -54,4 +59,32 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #ffffff33;
+}
+
+/* All <button> elements default to pointer — matches design intent */
+button {
+  cursor: pointer;
+}
+
+/* Responsive home layout: quick-actions gap shrinks on very small screens */
+@media (max-width: 390px) {
+  .home-quick-actions {
+    gap: 12px;
+  }
+  .home-pt {
+    padding-top: clamp(60px, 16vh, 120px);
+  }
+}
+
+/*
+ * Mobile: push content down from nav with clamped padding.
+ * Desktop: zero it out so justify-center truly centers the block.
+ */
+.home-content-inner {
+  padding-top: clamp(80px, 20vh, 168px);
+}
+@media (min-width: 768px) {
+  .home-content-inner {
+    padding-top: 0;
+  }
 }

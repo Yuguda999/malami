@@ -137,31 +137,41 @@ export default function App() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* top bar */}
-        <header className="flex items-center gap-3 px-4 py-3">
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-white/10 md:hidden"
-            aria-label="Menu"
-          >
-            <MenuIcon size={20} />
-          </button>
-          <span className="font-semibold">malami</span>
-          <span className="text-[13px] text-faint">· Malamin Hausa</span>
+        <header className="flex items-center justify-between px-[25px] md:px-[29px] pt-[26px] md:pt-[22px] pb-0">
+          <div className="flex items-center gap-3">
+            {!sidebarOpen && (
+              <>
+                <button
+                  onClick={() => setSidebarOpen(true)}
+                  className="cursor-pointer flex items-center justify-center hover:opacity-80 transition-opacity"
+                  aria-label="Menu"
+                >
+                  <img src="/Hamburger desktop.svg" alt="Menu" className="hidden md:block w-6" />
+                  <img src="/Hamburger mobile.svg" alt="Menu" className="md:hidden w-6" />
+                </button>
+                {/* Small logo (icon only) — shown in header when sidebar is closed */}
+                <img src="/Logo malami desktop.svg" alt="malami" className="hidden md:block h-6" />
+                <img src="/Logo malami mobile.svg" alt="malami" className="md:hidden h-6" />
+              </>
+            )}
+          </div>
           <button
             onClick={() => setShowJoinQR(true)}
-            className="ml-auto flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] text-muted hover:bg-white/10 hover:text-ink"
+            className="cursor-pointer flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[14px] text-ink hover:text-muted transition-colors"
             title="Bude aji akan LAN — dalibai su shiga da wayarsu"
           >
-            <QrIcon size={16} /> Bude aji
+            <img src="/scan svg desktop.svg" alt="Scan" className="hidden md:block w-5" />
+            <img src="/scan svg mobile.svg" alt="Scan" className="md:hidden w-5" />
+            <span className="hidden md:inline">Bude aji</span>
           </button>
         </header>
 
         {showJoinQR && <JoinQR onClose={() => setShowJoinQR(false)} />}
 
         {/* main */}
-        <div className="flex-1 overflow-y-auto">
-          {active ? (
-            <div className="mx-auto max-w-3xl px-4 py-6">
+        {active ? (
+          <div className="flex-1 overflow-y-auto">
+            <div className="mx-auto max-w-3xl px-[25px] md:px-[29px] py-6 w-full">
               <LessonCard
                 lesson={active}
                 onGrade={(q, ref, ans) => handleGrade(active.topic, q, ref, ans)}
@@ -171,14 +181,37 @@ export default function App() {
                 onNextTopic={() => goNextTopic(active.topic)}
               />
             </div>
-          ) : (
-            <HomeScreen
-              onAction={setMode}
-              onPhoto={openPhotoPicker}
-              onExample={(text) => handleSend(text, null, 'ask')}
-            />
-          )}
-        </div>
+          </div>
+        ) : (
+          /*
+           * Home screen layout:
+           * - `overflow-hidden` prevents any scrolling on home
+           * - On mobile: content centered in remaining space, composer is position:fixed
+           *   at bottom so it floats above the keyboard when it opens
+           * - On desktop: all centered vertically inline
+           */
+          <div className="flex-1 overflow-hidden flex flex-col">
+            {/* scrollable content zone */}
+            <div className="flex-1 overflow-hidden flex flex-col justify-start md:justify-center items-center px-[25px] md:px-[29px]">
+              <div className="home-content-inner w-full max-w-3xl flex flex-col items-center">
+                <HomeScreen
+                  onAction={setMode}
+                  onPhoto={openPhotoPicker}
+                  onExample={(text) => handleSend(text, null, 'ask')}
+                />
+                {/* Composer inline on desktop only */}
+                <div className="hidden md:block w-full mt-[18px] pb-8">
+                  <Composer disabled={loading} mode={mode} setMode={setMode} onSend={handleSend} />
+                </div>
+              </div>
+            </div>
+
+            {/* Composer fixed at bottom on mobile — floats above keyboard */}
+            <div className="md:hidden fixed bottom-0 left-0 right-0 z-20 px-[25px] pb-[42px] bg-app">
+              <Composer disabled={loading} mode={mode} setMode={setMode} onSend={handleSend} />
+            </div>
+          </div>
+        )}
 
         <input
           ref={photoInputRef}
@@ -192,8 +225,14 @@ export default function App() {
           }}
         />
 
-        {/* composer */}
-        <Composer disabled={loading} mode={mode} setMode={setMode} onSend={handleSend} />
+        {/* composer pinned to bottom when a lesson is active — same max-width as home */}
+        {active && (
+          <div className="shrink-0 w-full px-[25px] md:px-[29px] pb-5">
+            <div className="mx-auto max-w-3xl">
+              <Composer disabled={loading} mode={mode} setMode={setMode} onSend={handleSend} />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
