@@ -8,7 +8,7 @@ import json
 import re
 import socket
 
-from . import config, prompts
+from . import config, prompts, tts
 from . import ollama_client as oc
 
 # ---- language detection ------------------------------------------------------
@@ -373,6 +373,16 @@ async def followup_stream(context: str, question: str):
         yield piece
 
 
+# ---- TTS (optional YarnGPT) -----------------------------------------------------
+
+def tts_available() -> bool:
+    return tts.available()
+
+
+def synthesize_tts(text: str, speaker: str | None = None) -> bytes:
+    return tts.synthesize(text, speaker)
+
+
 async def prewarm() -> None:
     """Fire a tiny generation so the model is resident before the first real request.
     Best-effort: swallow errors (Ollama may be down / model not pulled yet at boot)."""
@@ -394,6 +404,7 @@ async def health() -> dict:
             "all_ready": len(ready) == len(config.REQUIRED_MODELS),
             "offline": True,
             "classroom_mode": config.SERVE_STATIC,
+            "tts_available": tts.available(),
         }
     except Exception as e:  # noqa: BLE001 - surface any connection failure to the UI
         return {
@@ -403,5 +414,6 @@ async def health() -> dict:
             "all_ready": False,
             "offline": True,
             "classroom_mode": config.SERVE_STATIC,
+            "tts_available": tts.available(),
             "error": str(e),
         }

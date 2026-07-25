@@ -26,6 +26,7 @@ export interface Health {
   all_ready: boolean
   offline: boolean
   classroom_mode?: boolean
+  tts_available?: boolean
   error?: string
 }
 
@@ -171,6 +172,18 @@ export const api = {
   joinInfo: async (): Promise<JoinInfo> => {
     const r = await fetch(`${BASE}/api/join_info`)
     return r.json() as Promise<JoinInfo>
+  },
+
+  // Optional backend Hausa TTS (YarnGPT). Returns a WAV blob, or throws (e.g. 503 if the
+  // TTS service isn't installed) so the caller can fall back to browser speechSynthesis.
+  tts: async (text: string, speaker = 'hausa_female1'): Promise<Blob> => {
+    const r = await fetch(`${BASE}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, speaker }),
+    })
+    if (!r.ok) throw new Error(`tts ${r.status}`)
+    return r.blob()
   },
 
   vision: async (image: File, prompt: string) => {

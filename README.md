@@ -50,7 +50,9 @@ that pattern with four deliberate differentiators:
   itself in classroom LAN mode.
 - **Voice (best-effort):** on-device Whisper via `@xenova/transformers` (WASM) for Hausa
   speech-to-text — not the browser `SpeechRecognition` API, which is cloud-based in most
-  browsers and would break the offline story. TTS via native `speechSynthesis`.
+  browsers and would break the offline story. For speech-**out**, an optional backend
+  **YarnGPT2b** service gives a real Nigerian-accent Hausa voice; without it, TTS falls
+  back to the browser's `speechSynthesis`.
 
 ## Repo layout
 ```
@@ -90,6 +92,20 @@ Fetches the Whisper model + onnxruntime WASM so voice runs fully air-gapped, ser
 app's own origin (works on phones over the classroom LAN too). Skip it and voice is simply
 unavailable — text/photo/quiz are unaffected.
 
+Optional — **real Hausa voice output** (YarnGPT2b, a Nigerian-accent TTS model):
+```bash
+bash backend/scripts/fetch_yarngpt.sh    # once, with internet (installs torch + weights)
+```
+Adds a backend `/api/tts` endpoint; the speaker icons then use YarnGPT's Hausa voice instead
+of the browser's `speechSynthesis` (which usually has no Hausa voice). Heavy (torch, GPU
+preferred; CPU works but is slow per utterance) and fully opt-in — skip it and TTS falls back
+to `speechSynthesis` automatically.
+
+The TTS stack has no Python-3.14 wheels, so the script builds a dedicated **Python 3.12**
+venv (`backend/.venv-tts`) with the whole app + TTS in it, and you run the backend from
+there (`.venv-tts/bin/uvicorn ...`; `classroom_mode.sh` auto-prefers it). The default
+`.venv` keeps running the core app unchanged.
+
 ### Classroom LAN mode
 ```bash
 bash backend/scripts/classroom_mode.sh
@@ -111,6 +127,7 @@ phones, not production scale.
 | POST | `/api/quiz` | `{topic, n, level}` | `{questions:[{q_ha, answer_ha}]}` |
 | POST | `/api/followup/stream` | `{context, question}` | **text stream** — multi-turn follow-up on a lesson; `context` carries the prior lesson + earlier turns so Gemma keeps the thread |
 | POST | `/api/grade` | `{question, reference, student_answer}` | `{correct, feedback_ha}` |
+| POST | `/api/tts` | `{text, speaker}` | `audio/wav` — optional YarnGPT2b Hausa voice; **503** if not installed (frontend falls back to `speechSynthesis`) |
 | POST | `/api/vision` | multipart `image` + `prompt` | `{answer_ha}` |
 | GET | `/api/join_info` | — | `{lan_url, qr_png_base64}` — classroom join QR, generated locally, no network |
 | GET | `/api/health` | — | `{ollama_up, models_ready, all_ready, offline}` |
@@ -162,8 +179,14 @@ local. The badge stays green. See `docs/DEMO.md` for the judge walkthrough.
   `gemma3:4b` because TranslateGemma tends to emit Ajami (Arabic-script) Hausa, whereas
   Nigerian schools use Boko (Latin). Full **sentences** translate well; isolated technical
   **terms** (e.g. "gravity") are unreliable on 4B models — a low-resource ceiling.
-- Hausa fluency on 4B is decent but imperfect (occasional repetition/odd phrasing). Larger
-  variants (`gemma3:12b`, `translategemma:12b`) improve it if the hardware allows.
+- **Code-switching is a correctness fix, not just style.** `gemma3:4b` reasons correctly in
+  English but produces *wrong* content when forced to reason+write purely in Hausa (it
+  literally called an "equation" a "computer problem"). So the prompts keep the technical
+  load — math, solving steps, technical terms, final answer — in **English** (where the
+  model is right) and use **Hausa** for explanation/framing, which is also exactly the
+  track's "code-switch naturally" goal. Hausa prose on 4B is still imperfect (odd phrasing —
+  a low-resource ceiling), but answers are now correct because English carries the reasoning.
+  Larger variants (`gemma3:12b`) improve the Hausa further if the hardware allows.
 - AirLLM was evaluated and **not used** — it targets a GPU-VRAM constraint this project
   doesn't have (see `docs/architecture.md`).
 - **Voice is best-effort, fully offline once fetched.** On-device Whisper
@@ -172,6 +195,12 @@ local. The badge stays green. See `docs/DEMO.md` for the judge walkthrough.
   are served from the app's own origin (`/models`, `/ort`) — **no CDN, no internet at
   runtime**, works air-gapped including on LAN-joined phones. The transcript fills the
   composer for the student to check/edit rather than auto-sending.
+- **Speech-out uses YarnGPT2b when installed** — a Nigerian-accent Hausa TTS model
+  (Apache-2.0, `saheedniyi/YarnGPT2b`, SmolLM2-360M base) served from the backend
+  (`/api/tts`). It's torch-only (no ONNX/WASM), so it runs server-side, not in-browser —
+  still on-device/offline after `fetch_yarngpt.sh`, and LAN phones get the audio streamed
+  from the laptop. GPU preferred; on CPU it's slow, so only short text (answers/summaries)
+  is spoken. Without it, TTS falls back to browser `speechSynthesis`.
   Text-to-speech uses native `speechSynthesis`; if the device has no installed Hausa
   voice, it reads the text with whatever default voice exists and says so in the UI,
   rather than silently mispronouncing without acknowledgment.

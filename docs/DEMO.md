@@ -6,7 +6,8 @@ it's a structured learning companion, not a chatbot.
 ## Before the demo
 ```bash
 bash backend/scripts/pull_models.sh                       # once, with internet (Gemma models)
-bash frontend/scripts/fetch_whisper.sh                     # once, with internet (offline voice, optional)
+bash frontend/scripts/fetch_whisper.sh                     # once, with internet (offline voice-in, optional)
+bash backend/scripts/fetch_yarngpt.sh                      # once, with internet (real Hausa voice-out, optional/heavy)
 bash backend/scripts/classroom_mode.sh                     # builds + serves API+PWA on :8000, LAN-bound
 ```
 Open `http://localhost:8000` on the presenting laptop. Have a second phone ready on the
@@ -84,8 +85,10 @@ hackathon entry we looked at that used an open chat UI blended together for judg
   (`/models`, `/ort`) — no CDN, works with Wi-Fi off, even on the LAN-joined phones. Hausa
   is a low-resource language for Whisper too, so we show the transcript for the student to
   check before sending, rather than auto-firing it." Tap the speaker icon on an answer to
-  hear TTS read it back (note if the device has no Hausa voice installed — it says so on
-  screen rather than mispronouncing silently).
+  hear it read back — if the optional **YarnGPT** service is installed (`fetch_yarngpt.sh`)
+  it's a real Nigerian-accent **Hausa voice** (a Nigerian-built model); otherwise it falls
+  back to the browser's `speechSynthesis` (which says on-screen when it has no Hausa voice
+  rather than mispronouncing silently).
 
 ## 9. Impact & honesty (20s)
 - Impact: local-language, structured tutoring that scales to a classroom, not a device;

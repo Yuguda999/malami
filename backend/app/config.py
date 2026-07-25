@@ -1,6 +1,7 @@
 """Central config for malami. Everything env-overridable so the app stays portable
 across the demo laptop, a phone, or a classroom machine — all pointing at a local Ollama."""
 import os
+from pathlib import Path
 
 # Ollama runs locally — this is the ONLY network address the app ever touches.
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
@@ -32,6 +33,18 @@ except ValueError:
 
 # Fire a tiny generation at startup so the first real request is warm. Disable with =0.
 PREWARM = os.getenv("MALAMI_PREWARM", "1") == "1"
+
+# ---- optional Hausa TTS (YarnGPT2b) — see app/tts.py + scripts/fetch_yarngpt.sh ----
+# Heavy (torch); entirely opt-in. If the deps/weights below aren't present the app runs
+# fine and the frontend falls back to browser speechSynthesis.
+_TTS_DIR = os.getenv("MALAMI_TTS_DIR", str(Path(__file__).resolve().parent.parent / "models"))
+TTS_MODEL = os.getenv("MALAMI_TTS_MODEL", "saheedniyi/YarnGPT2b")
+TTS_WAV_CKPT = os.getenv("MALAMI_TTS_WAV_CKPT", f"{_TTS_DIR}/wavtokenizer_large_speech_320_24k.ckpt")
+TTS_WAV_CONFIG = os.getenv(
+    "MALAMI_TTS_WAV_CONFIG",
+    f"{_TTS_DIR}/wavtokenizer_mediumdata_frame75_3s_nq1_code4096_dim512_kmeans200_attn.yaml",
+)
+TTS_DEFAULT_SPEAKER = os.getenv("MALAMI_TTS_SPEAKER", "hausa_female1")
 
 # Request timeout (seconds). CPU vision can be slow, so keep this generous.
 REQUEST_TIMEOUT = float(os.getenv("MALAMI_TIMEOUT", "180"))

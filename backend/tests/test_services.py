@@ -355,6 +355,26 @@ def test_companion_stream_quiz_path():
     assert out[-1] == {"section": "done"}
 
 
+# ---- optional TTS (YarnGPT) guard ------------------------------------------------
+
+def test_tts_unavailable_when_weights_missing(monkeypatch):
+    # Deterministic regardless of whether torch is installed: point at absent weight files
+    # and reset the cached engine so available() re-evaluates.
+    monkeypatch.setattr(services.tts.config, "TTS_WAV_CKPT", "/nonexistent/x.ckpt")
+    monkeypatch.setattr(services.tts.config, "TTS_WAV_CONFIG", "/nonexistent/x.yaml")
+    monkeypatch.setattr(services.tts, "_engine", None)
+    monkeypatch.setattr(services.tts, "_load_error", None)
+    assert services.tts_available() is False
+
+
+def test_health_reports_tts_flag(monkeypatch):
+    async def fake_list():
+        return list(services.config.REQUIRED_MODELS)
+    monkeypatch.setattr(services.oc, "list_models", fake_list)
+    h = run(services.health())
+    assert "tts_available" in h  # present regardless of install state
+
+
 # ---- join_info (classroom LAN mode) ----------------------------------------------
 
 def test_join_info_returns_url_and_qr():

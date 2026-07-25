@@ -12,8 +12,16 @@ echo "Building frontend (frontend/dist)..."
 echo "Starting malami in classroom mode..."
 export MALAMI_SERVE_STATIC=1
 cd backend
-if [ ! -d .venv ]; then
-  python3 -m venv .venv
-  .venv/bin/pip install -q -r requirements.txt
+# Prefer the TTS venv (.venv-tts, Python 3.12) if it exists — it runs the whole app AND
+# enables the YarnGPT Hausa voice. Otherwise use the default .venv (core app, browser TTS).
+if [ -d .venv-tts ]; then
+  VENV=.venv-tts
+else
+  VENV=.venv
+  if [ ! -d .venv ]; then
+    python3 -m venv .venv
+    .venv/bin/pip install -q -r requirements.txt
+  fi
 fi
-.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+echo "Using $VENV"
+"$VENV"/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000

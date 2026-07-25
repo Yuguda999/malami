@@ -7,8 +7,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -74,6 +75,11 @@ class GradeReq(BaseModel):
 class FollowupReq(BaseModel):
     context: str = ""
     question: str = Field(..., min_length=1)
+
+
+class TTSReq(BaseModel):
+    text: str = Field(..., min_length=1)
+    speaker: str = "hausa_female1"
 
 
 # ---- api ---------------------------------------------------------------------
@@ -154,6 +160,19 @@ async def api_followup_stream(req: FollowupReq):
             yield f"\n[Kuskure: {e}]"
 
     return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
+
+
+@app.post("/api/tts")
+async def api_tts(req: TTSReq):
+    """Optional Hausa TTS (YarnGPT). 503 if not installed — the frontend then falls back
+    to the browser's speechSynthesis. Runs the blocking torch call off the event loop."""
+    if not services.tts_available():
+        raise HTTPException(status_code=503, detail="TTS not installed (see scripts/fetch_yarngpt.sh)")
+    try:
+        audio = await run_in_threadpool(services.synthesize_tts, req.text, req.speaker)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"TTS error: {e}") from e
+    return Response(content=audio, media_type="audio/wav")
 
 
 @app.post("/api/grade")

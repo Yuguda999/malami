@@ -45,10 +45,14 @@ stays entirely in-browser for voice) — nothing leaves the device/LAN.
 - **speed** — the model is kept resident (`keep_alive=-1`), prewarmed at boot in a
   background task (server accepts connections immediately), and output is capped
   (`num_predict`) so generations stay short on CPU.
-- **level** — no toggle: the tutor/lesson/quiz/vision system prompts instruct Gemma to
-  infer secondary vs university from the question and scale depth, register, and technical
-  vocabulary. The "learn next" topic is likewise Gemma-generated per lesson (`next_topic`),
-  not a hardcoded curriculum.
+- **code-switching (correctness)** — `gemma3:4b` reasons correctly in English but produces
+  wrong content when forced to reason+write purely in Hausa. `prompts.CODESWITCH_RULES`
+  (shared across tutor/lesson/stream/quiz/grade/vision/followup) therefore keeps math,
+  steps, technical terms, and the final answer in **English** and uses **Hausa** for
+  explanation/framing — fixing correctness while matching the track's code-switch goal.
+- **level** — no toggle: the same prompts instruct Gemma to infer secondary vs university
+  from the question and scale depth. The "learn next" topic is Gemma-generated per lesson
+  (`next_topic`), not a hardcoded curriculum.
 - **lesson** — text + kind (`solve`/`explain`) → `LESSON_SYSTEM` → `gemma3:4b` asked for a
   structured JSON object (explanation, key terms, steps, mistakes, mini-quiz, summary,
   next_topic) →
@@ -65,12 +69,15 @@ stays entirely in-browser for voice) — nothing leaves the device/LAN.
   (no packets sent) and generates a join QR locally with the `qrcode` package — no network
   call either way.
 - **health** — lists local models; drives the OFFLINE ✓ badge. Only touches localhost.
-- **voice (best-effort, entirely client-side)** — mic → recorded audio decoded to 16kHz
-  mono PCM → Whisper (tiny/base, WASM via `@xenova/transformers`) → transcript fills the
-  composer for the student to check/edit. TTS reads lesson text aloud via native
-  `speechSynthesis`; degrades to a default voice (with an on-screen note) if no Hausa voice
-  is installed. Neither path touches the backend or any network — kept isolated from the
-  rest of the pipeline so it can't destabilize the reliable text/photo path.
+- **voice-in (best-effort, client-side)** — mic → recorded audio decoded to 16kHz mono PCM
+  → Whisper (tiny/base, WASM via `@xenova/transformers`, self-hosted) → transcript fills the
+  composer for the student to check/edit. No backend/network.
+- **voice-out (best-effort, optional backend)** — `SpeakButton` first tries `/api/tts`
+  (YarnGPT2b, a torch-only Nigerian-accent Hausa TTS running on the backend — real Hausa
+  voice, on-device/offline after `fetch_yarngpt.sh`). If that service isn't installed
+  (`tts_available:false` / 503), it falls back to browser `speechSynthesis`, which degrades
+  to a default voice with an on-screen note when no Hausa voice exists. Both paths are
+  isolated so they can't destabilize the reliable text/photo path.
 
 ## Model choices
 | Need | Model | Why |

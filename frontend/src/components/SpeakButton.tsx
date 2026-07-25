@@ -1,18 +1,35 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { api } from '../lib/api'
 import { SpeakerIcon } from './icons'
 
-// Native `speechSynthesis` — genuinely on-device (unlike SpeechRecognition), but Hausa
-// voice availability varies by OS/browser. Degrades honestly: if no Hausa voice exists,
-// it still reads the text with whatever default voice is installed, and says so.
+// TTS with two tiers, best voice first:
+//  1) Backend YarnGPT — a real Nigerian-accent Hausa voice (if the service is installed).
+//  2) Browser speechSynthesis — on-device but usually has NO Hausa voice, so it reads with
+//     whatever default exists; we say so rather than mispronouncing silently.
+// Availability is probed once and cached module-wide so we don't retry a missing service.
+let backendTts: boolean | null = null
+
+async function backendAvailable(): Promise<boolean> {
+  if (backendTts !== null) return backendTts
+  try {
+    const h = await api.health()
+    backendTts = !!h.tts_available
+  } catch {
+    backendTts = false
+  }
+  return backendTts
+}
+
 function hausaVoice(): SpeechSynthesisVoice | undefined {
-  return window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('ha'))
+  return window.speechSynthesis?.getVoices().find((v) => v.lang.toLowerCase().startsWith('ha'))
 }
 
 export function SpeakButton({ text }: { text: string }) {
   const [speaking, setSpeaking] = useState(false)
-  const [noHausaVoice, setNoHausaVoice] = useState(false)
+  const [note, setNote] = useState('')
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
-  const speak = () => {
+  const speakBrowser = () => {
     if (!('speechSynthesis' in window) || !text.trim()) return
     window.speechSynthesis.cancel()
     const utter = new SpeechSynthesisUtterance(text)
@@ -20,15 +37,45 @@ export function SpeakButton({ text }: { text: string }) {
     if (voice) {
       utter.voice = voice
       utter.lang = voice.lang
-      setNoHausaVoice(false)
+      setNote('')
     } else {
       utter.lang = 'ha-NG'
-      setNoHausaVoice(true)
+      setNote('(babu muryar Hausa a na\'urar nan)')
     }
     utter.onend = () => setSpeaking(false)
     utter.onerror = () => setSpeaking(false)
     setSpeaking(true)
     window.speechSynthesis.speak(utter)
+  }
+
+  const speak = async () => {
+    if (!text.trim() || speaking) return
+    setNote('')
+    setSpeaking(true)
+    if (await backendAvailable()) {
+      try {
+        const blob = await api.tts(text)
+        const url = URL.createObjectURL(blob)
+        const audio = new Audio(url)
+        audioRef.current = audio
+        audio.onended = () => {
+          setSpeaking(false)
+          URL.revokeObjectURL(url)
+        }
+        audio.onerror = () => {
+          URL.revokeObjectURL(url)
+          setSpeaking(false)
+          speakBrowser() // fall back if playback fails
+        }
+        await audio.play()
+        return
+      } catch {
+        // service went away since the probe — fall through to the browser voice
+        backendTts = false
+      }
+    }
+    setSpeaking(false)
+    speakBrowser()
   }
 
   return (
@@ -43,9 +90,7 @@ export function SpeakButton({ text }: { text: string }) {
       >
         <SpeakerIcon size={14} />
       </button>
-      {noHausaVoice && speaking && (
-        <span className="text-[11px] text-faint">(babu muryar Hausa a na'urar nan)</span>
-      )}
+      {note && <span className="text-[11px] text-faint">{note}</span>}
     </span>
   )
 }
