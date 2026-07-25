@@ -134,6 +134,29 @@ _GLOSS_SHOTS = (
 )
 
 
+HAUSA_EXPLAIN_SYSTEM = (
+    'Kai malami ne mai suna "malami" a Arewacin Najeriya. Ka yi bayani da HAUSA mai sauki '
+    "(Boko, ba Ajami ba), kamar yadda za ka bayyana wa dalibi a aji. "
+    "Ka ajiye kalmomin fasaha da Turanci (photosynthesis, gravity, glucose...) — kada ka "
+    "fassara su, kada ka kirkiro sabuwar kalmar Hausa. Jimloli gajeru, 2-4 kacal. "
+    "Kada ka maimaita umarnin nan — ka bayar da bayani kawai."
+)
+
+
+def hausa_explain_prompt(text: str) -> str:
+    """Student pressed 'explain this in Hausa' on a section of the lesson.
+
+    Explanation, not translation: the point is to reach a student the English lost, so the
+    model is free to re-say the idea its own way rather than track the English sentence by
+    sentence — which is also where its Hausa breaks down worst."""
+    return (
+        "Ga bayanin da aka rubuta da Turanci:\n\n"
+        f"{text.strip()}\n\n"
+        "Ka sake bayyana wannan ra'ayin da Hausa mai sauki don dalibi ya gane. "
+        "Kalmomin fasaha su tsaya da Turanci."
+    )
+
+
 def hausa_gloss_prompt(text: str) -> str:
     """Few-shot EN->HA for ONE short sentence."""
     shots = "".join(f"English: {en}\nHausa: {ha}\n\n" for en, ha in _GLOSS_SHOTS)

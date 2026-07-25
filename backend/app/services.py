@@ -94,11 +94,36 @@ def _gloss_is_safe(gloss: str, source_en: str) -> bool:
     return gloss.strip().lower() != source_en.strip().lower()
 
 
+# Throat-clearing openers carry no content — glossing "Let's explore the concept of gravity"
+# spends the one Hausa line the card has on nothing.
+_FILLER_OPENER = re.compile(
+    r"^(let'?s|let us|today|in this lesson|we (will|are going to)|okay|sure|first,|"
+    r"here'?s|now,)\b",
+    re.IGNORECASE,
+)
+
+
 def _gloss_source(text: str) -> str:
     """The single short English sentence to gloss — the core idea, not a whole paragraph.
-    Long inputs measurably degraded output, so gloss the first sentence or nothing."""
-    first = re.split(r"(?<=[.!?])\s+", (text or "").strip(), maxsplit=1)[0].strip()
-    return first if 0 < len(first) <= 160 else ""
+    Long inputs measurably degraded output, so it's one sentence or nothing."""
+    for sentence in re.split(r"(?<=[.!?])\s+", (text or "").strip()):
+        s = sentence.strip()
+        if len(s) < 25 or _FILLER_OPENER.match(s):
+            continue
+        return s if len(s) <= 160 else ""
+    return ""
+
+
+async def explain_hausa_stream(text: str):
+    """Stream a fuller Hausa explanation of a lesson section, on the student's request.
+
+    Separate from hausa_gloss(): that one is an automatic one-liner beside the English,
+    this is opt-in and gets the whole section, so the model can re-explain the idea rather
+    than track the English sentence by sentence."""
+    async for piece in oc.chat_stream(
+        config.TUTOR_MODEL, prompts.HAUSA_EXPLAIN_SYSTEM, prompts.hausa_explain_prompt(text)
+    ):
+        yield piece
 
 
 async def hausa_gloss(text: str) -> str:

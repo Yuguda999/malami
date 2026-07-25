@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import { useState } from 'react'
+import { api } from '../lib/api'
 import type { Lesson } from '../lib/types'
 import { INTENT_LABEL } from '../lib/types'
 import { Typing } from './Typing'
@@ -19,15 +20,46 @@ function render(content: string) {
   )
 }
 
-// Short Hausa gloss beside the English — a sidecar on desktop, a tinted strip on phones.
-function HausaGloss({ text }: { text: string }) {
+// Hausa sidecar beside the English — a column on desktop, a tinted strip on phones.
+// Holds the automatic one-line gloss (when there is one) and always offers the student the
+// choice to have this section explained properly in Hausa, streamed on demand.
+function HausaPanel({ gloss, source }: { gloss?: string; source: string }) {
+  const [more, setMore] = useState('')
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
+
+  const explain = async () => {
+    if (state === 'loading' || more) return
+    setState('loading')
+    setMore('')
+    try {
+      await api.explainHausaStream(source, (d) => {
+        setMore((prev) => prev + d)
+        setState('idle')
+      })
+    } catch {
+      setState('error')
+    }
+  }
+
+  const spoken = [gloss, more].filter(Boolean).join(' ')
   return (
     <aside className="mt-2 rounded-xl border border-brand/25 bg-brand/[0.06] px-3 py-2 lg:mt-0">
       <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-brand">
         Da Hausa
-        <SpeakButton text={text} lang="hausa" />
+        {spoken && <SpeakButton text={spoken} lang="hausa" />}
       </p>
-      <p className="prose-ha text-[14px] text-muted">{text}</p>
+      {gloss && <p className="prose-ha text-[14px] text-muted">{gloss}</p>}
+      {more && <p className="prose-ha mt-1.5 text-[14px] text-muted">{more}</p>}
+      {state === 'loading' && !more && <Typing />}
+      {state === 'error' && <p className="text-[12px] text-err">Ba a samu ba — sake gwadawa.</p>}
+      {!more && state !== 'loading' && (
+        <button
+          onClick={explain}
+          className="mt-1.5 text-[12px] font-medium text-brand hover:underline"
+        >
+          {gloss ? 'Kara bayani da Hausa' : 'Bayyana da Hausa'}
+        </button>
+      )}
     </aside>
   )
 }
@@ -37,16 +69,20 @@ function Section({
   speak,
   speakLang,
   gloss,
+  hausaSource,
   children,
 }: {
   title: string
   speak?: string
   speakLang?: 'english' | 'hausa'
   gloss?: string
+  /** English of this section — enables the on-demand "explain in Hausa" sidecar. */
+  hausaSource?: string
   children: React.ReactNode
 }) {
-  // Two columns only when there's a gloss for the second one.
-  const wide = gloss ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-4' : ''
+  const panel = !!hausaSource
+  // Two columns only when there's a sidecar for the second one.
+  const wide = panel ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start lg:gap-4' : ''
   return (
     <div className={`mb-4 ${wide}`}>
       <div className="min-w-0">
@@ -56,7 +92,7 @@ function Section({
         </p>
         {children}
       </div>
-      {gloss && <HausaGloss text={gloss} />}
+      {panel && <HausaPanel gloss={gloss} source={hausaSource} />}
     </div>
   )
 }
@@ -228,6 +264,7 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
                 title="Explanation"
                 speak={lesson.card.simple_explanation_ha}
                 gloss={lesson.card.explanation_gloss_ha}
+                hausaSource={lesson.card.simple_explanation_ha}
               >
                 <p className="prose-ha text-[16px]">{render(lesson.card.simple_explanation_ha)}</p>
               </Section>
@@ -270,7 +307,11 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
               )}
 
               {lesson.card.example_ha && (
-                <Section title="Example" gloss={lesson.card.example_gloss_ha}>
+                <Section
+                  title="Example"
+                  gloss={lesson.card.example_gloss_ha}
+                  hausaSource={lesson.card.example_ha}
+                >
                   <p className="prose-ha text-[15px] text-muted">{render(lesson.card.example_ha)}</p>
                 </Section>
               )}
@@ -296,7 +337,11 @@ export function LessonCard({ lesson, onGrade, masteryPct, nextTopic, onPracticeM
               )}
 
               {lesson.card.summary_ha && (
-                <Section title="In short" gloss={lesson.card.summary_gloss_ha}>
+                <Section
+                  title="In short"
+                  gloss={lesson.card.summary_gloss_ha}
+                  hausaSource={lesson.card.summary_ha}
+                >
                   <p className="text-[13px] italic text-faint">{lesson.card.summary_ha}</p>
                 </Section>
               )}

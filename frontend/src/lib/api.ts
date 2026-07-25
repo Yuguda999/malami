@@ -141,6 +141,29 @@ export const api = {
     }
   },
 
+  // Student-initiated: re-explain one lesson section in Hausa, streamed. Opt-in, so the
+  // English card is never held up waiting for it.
+  explainHausaStream: async (
+    text: string,
+    onDelta: (chunk: string) => void,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const r = await fetch(`${BASE}/api/explain/hausa/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal,
+    })
+    if (!r.ok || !r.body) throw new Error(r.statusText || 'stream failed')
+    const reader = r.body.getReader()
+    const decoder = new TextDecoder()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      onDelta(decoder.decode(value, { stream: true }))
+    }
+  },
+
   grade: (question: string, reference: string, student_answer: string) =>
     postJSON<GradeResp>('/api/grade', { question, reference, student_answer }),
 

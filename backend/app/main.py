@@ -164,6 +164,24 @@ async def api_followup_stream(req: FollowupReq):
     return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
 
 
+class ExplainHausaReq(BaseModel):
+    text: str = Field(..., min_length=1)
+
+
+@app.post("/api/explain/hausa/stream")
+async def api_explain_hausa_stream(req: ExplainHausaReq):
+    """Student asked for a lesson section to be explained in Hausa. Streamed plain text —
+    opt-in, so it never slows down the English card that renders by default."""
+    async def gen():
+        try:
+            async for piece in services.explain_hausa_stream(req.text):
+                yield piece
+        except Exception as e:  # noqa: BLE001
+            yield f"\n[Error: {e}]"
+
+    return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
+
+
 @app.post("/api/tts")
 async def api_tts(req: TTSReq):
     """Optional Nigerian-accent TTS (YarnGPT). 503 if not installed — the frontend then falls
