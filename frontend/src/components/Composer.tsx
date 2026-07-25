@@ -14,9 +14,9 @@ interface Props {
 }
 
 const PLACEHOLDER: Record<Mode, string> = {
-  ask: 'Yi tambaya… (Turanci ko Hausa)',
-  quiz: 'Batun gwaji… (misali: photosynthesis)',
-  translate: 'Rubutu don fassara…',
+  ask: 'Yi tambaya...',
+  quiz: 'Yi tambaya...',
+  translate: 'Yi tambaya...',
 }
 
 export function Composer({ disabled, mode, setMode, onSend }: Props) {
@@ -41,7 +41,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+    <div className="w-full">
       {/* chips row */}
       <AnimatePresence>
         {(image || mode !== 'ask') && (
@@ -75,7 +75,7 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
       </AnimatePresence>
 
       {/* input pill */}
-      <div className="flex items-end gap-2 rounded-[26px] border border-line bg-elev px-3 py-2">
+      <div className="flex items-center gap-2 rounded-full border border-line bg-transparent px-3 py-2">
         {/* + menu */}
         <div className="relative">
           <button
@@ -160,9 +160,6 @@ export function Composer({ disabled, mode, setMode, onSend }: Props) {
           <SendIcon size={18} />
         </motion.button>
       </div>
-      <p className="mt-2 text-center text-[11px] text-faint">
-        Yana gudana a na'ura · babu intanet
-      </p>
     </div>
   )
 }
